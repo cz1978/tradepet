@@ -407,6 +407,8 @@ public sealed partial class MainViewModel : ObservableObject
     public bool ExpandCardOnHover { get => _expandCardOnHover; set => SetProperty(ref _expandCardOnHover, value); }
     public bool IsAlertActionVisible { get => _isAlertActionVisible; set => SetProperty(ref _isAlertActionVisible, value); }
     public bool CanMuteCurrentAlert { get => _canMuteCurrentAlert; set => SetProperty(ref _canMuteCurrentAlert, value); }
+    private string _muteCurrentAlertText = "本笔静音";
+    public string MuteCurrentAlertText { get => _muteCurrentAlertText; set => SetProperty(ref _muteCurrentAlertText, value); }
     public string DiagnosticText { get => _diagnosticText; set => SetProperty(ref _diagnosticText, value); }
     public string? SelectedTerminalPath { get => _selectedTerminalPath; set => SetProperty(ref _selectedTerminalPath, value); }
     public string RiskText { get => _riskText; set => SetProperty(ref _riskText, value); }

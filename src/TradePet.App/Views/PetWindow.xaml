@@ -352,7 +352,7 @@
                         <StackPanel Orientation="Horizontal" Margin="0,9,0,0" Visibility="{Binding IsAlertActionVisible, Converter={StaticResource BoolToVisibility}}">
                             <Button Content="{l:Text Key=S940ae884b2cfa51d}" Click="AcknowledgeAlert_Click" Padding="8,3"/>
                             <Button Content="{l:Text Key=Sc263d3d7fe942e3f}" Click="SnoozeAlert_Click" Padding="8,3" Margin="6,0,0,0"/>
-                            <Button Content="{l:Text Key=S65e9cf200571eb31}" Click="MuteAlert_Click" IsEnabled="{Binding CanMuteCurrentAlert}" Padding="8,3" Margin="6,0,0,0"/>
+                            <Button Content="{Binding MuteCurrentAlertText, Converter={StaticResource UiTranslation}}" Click="MuteAlert_Click" IsEnabled="{Binding CanMuteCurrentAlert}" Padding="8,3" Margin="6,0,0,0"/>
                         </StackPanel>
                         <Border Visibility="{Binding IsBubbleLossZoneVisible, Converter={StaticResource BoolToVisibility}}"
                                 Background="#2A171C" BorderBrush="#8E3E4B" BorderThickness="1"

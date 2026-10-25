@@ -2,11 +2,11 @@
 
 [English](INSTALL.en.md) | 简体中文
 
-适用于 **1.1.0 / Windows 10、11 x64**。支持 MT5 与 MT4；MT4 支持订单存档、有证据的部分平仓归集及实际报价回放。TradePet 不执行下单、平仓或改单。
+适用于 **1.1.1 / Windows 10、11 x64**。支持 MT5 与 MT4；MT4 支持订单存档、有证据的部分平仓归集及实际报价回放。TradePet 不执行下单、平仓或改单。
 
-`1.1.0` 新增入场截图、可独立关闭的桌宠互动与声音、多周期交互回放和持仓盈亏过程分析，同时包含离线账户档案、组合风险检查、计划执行证据、自动校验备份及 SQLite 引擎更新。Windows 完整包内置 .NET、Python、MT4/MT5 只读插件和中英说明。
+`1.1.1` 修复浮亏提醒无法静音与反复弹出、宠物单向移动及交易状态动作不一致，并减少数据库重复写入、持仓历史查询和 MT5 图表扫描。Windows 完整包内置 .NET、Python、MT4/MT5 只读插件和中英说明。
 
-旧版 `rc.5` 及更早版本仍需手动配置 Python；建议下载 `1.1.0` 完整便携包。
+旧版 `rc.5` 及更早版本仍需手动配置 Python；建议下载 `1.1.1` 完整便携包。
 
 ## 图文快速安装
 
@@ -18,9 +18,9 @@
 
 ## 下载并启动
 
-1. 打开 [GitHub 发布页](https://github.com/cz1978/tradepet/releases/tag/v1.1.0)。
-2. 在 Assets 中下载 `TradePet-1.1.0-win-x64.zip`。`Source code` 是开发用源码，不是可运行安装包。
-3. 将 ZIP **完整解压**到自己的应用目录，例如 `D:\Apps\TradePet-1.1.0`。
+1. 打开 [GitHub 发布页](https://github.com/cz1978/tradepet/releases/tag/v1.1.1)。
+2. 在 Assets 中下载 `TradePet-1.1.1-win-x64.zip`。`Source code` 是开发用源码，不是可运行安装包。
+3. 将 ZIP **完整解压**到自己的应用目录，例如 `D:\Apps\TradePet-1.1.1`。
 4. 运行解压目录内的 `TradePet.exe`，跟随四步设置向导完成配置。不要在压缩包内直接运行，也不要只复制 EXE。
 
 需要直接打开复盘分析时，可运行 `TradePet.exe --review`；先从托盘退出已运行的旧版助手。
@@ -30,7 +30,7 @@
 发布页还提供 `SHA256SUMS.txt`。需要核对下载完整性时，在 ZIP 所在目录执行并与该文件比较：
 
 ```powershell
-Get-FileHash .\TradePet-1.1.0-win-x64.zip -Algorithm SHA256
+Get-FileHash .\TradePet-1.1.1-win-x64.zip -Algorithm SHA256
 ```
 
 该校验用于确认文件一致性，不代替数字签名。当前包未做代码签名；遇到 Windows 提示时先核对来源及哈希，不要关闭系统防护。
@@ -42,7 +42,7 @@ Get-FileHash .\TradePet-1.1.0-win-x64.zip -Algorithm SHA256
 ### 1. 准备终端和 Python
 
 - 安装并启动自己的 MetaTrader 5，登录要监控的账户。
-- `1.1.0` 便携包已内置 **64 位 Python 3.13** 和依赖，无需另装。旧版 `rc.5` 及更早发布包需自行安装 64 位 Python 3.13。
+- `1.1.1` 便携包已内置 **64 位 Python 3.13** 和依赖，无需另装。旧版 `rc.5` 及更早发布包需自行安装 64 位 Python 3.13。
 - 向导中选择“MT5”，选中对应 `terminal64.exe`。未自动发现时点击“浏览终端”。
 
 每次只连接一个终端。需要完整交易复盘时，请使用 MT5 对冲账户；净额和交易所账户提供持仓及账户级风险监控。
@@ -178,6 +178,10 @@ Python 采集测试可使用已安装的 Python 3.13 执行：
 ```powershell
 python -m unittest discover -s python -p "test_*.py" -v
 ```
+
+### 升级到 1.1.1
+
+升级现有 MT5 连接时，先退出 TradePet，完整解压新包并重新启动。新版桥接安装后，仅在原图表上移除并重新挂载 **TradePetBridge**，保留原输入参数（特别是亏损区域显示设置）。仅替换 EX5 文件不能证明运行中的插件已经重载；请在 TradePet 日志中确认 `MT5 Bridge running version: 1.2.1`。此步骤不需要移除其他 EA 或重启 MT5。
 
 ### 1.1.0 功能与本机更新
 

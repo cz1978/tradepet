@@ -1,18 +1,267 @@
 using System.IO;
 using System.Reflection;
+using Microsoft.Data.Sqlite;
 using TradePet.App.Runtime;
 using TradePet.App.ViewModels;
 using TradePet.Application.Runtime;
 using TradePet.Core.Domain;
+using TradePet.Core.Pet;
+using TradePet.Core.Protocol;
 using TradePet.Core.Session;
 using TradePet.Core.Review;
 using TradePet.Infrastructure.Persistence;
+using TradePet.Infrastructure.Mt5;
 using Xunit;
 
 namespace TradePet.App.Tests;
 
 public sealed class FunctionalRepairTests
 {
+    [Fact]
+    public async Task Persistence_CheckpointsMarketDataButImmediatelySavesPositionChanges()
+    {
+        var clock = new Clock();
+        await using var fixture = await Fixture.CreateAsync(clock);
+        var at = clock.GetUtcNow();
+        var first = fixture.Position(201) with { OpenedAtUtc = at, CapturedAtUtc = at };
+        var second = fixture.Position(202) with { OpenedAtUtc = at, CapturedAtUtc = at };
+        await fixture.SnapshotAtAsync(at, first, second);
+        var saved = await fixture.QueryAsync("SELECT payload_json FROM positions WHERE ticket=201");
+        clock.Now = at.AddSeconds(1);
+        first = first with { Profit = -1m, CapturedAtUtc = clock.Now };
+        await fixture.SnapshotAtAsync(clock.Now, first, second);
+        Assert.Equal(-1m, fixture.Get<Dictionary<long, PositionSnapshot>>("_positions")[201].Profit);
+        Assert.Equal(saved, await fixture.QueryAsync("SELECT payload_json FROM positions WHERE ticket=201"));
+        clock.Now = at.AddSeconds(5);
+        await fixture.SnapshotAtAsync(clock.Now, first, second);
+        var checkpoint = await fixture.QueryAsync("SELECT payload_json FROM positions WHERE ticket=201");
+        Assert.NotEqual(saved, checkpoint);
+        var dailyCheckpoint = fixture.Get<DateTimeOffset>("_lastDailyStatePersistedAtUtc");
+        clock.Now = at.AddSeconds(10);
+        await fixture.SnapshotAtAsync(clock.Now, first with { CapturedAtUtc = clock.Now }, second);
+        Assert.Equal(checkpoint, await fixture.QueryAsync("SELECT payload_json FROM positions WHERE ticket=201"));
+        Assert.Equal(dailyCheckpoint, fixture.Get<DateTimeOffset>("_lastDailyStatePersistedAtUtc"));
+        Assert.Equal(8L, await fixture.QueryAsync("SELECT COUNT(*) FROM position_pnl_samples"));
+        clock.Now = at.AddMilliseconds(10250);
+        await fixture.SnapshotAtAsync(clock.Now, first with { Volume = 0.05m }, second);
+        Assert.NotEqual(checkpoint, await fixture.QueryAsync("SELECT payload_json FROM positions WHERE ticket=201"));
+        clock.Now = at.AddMilliseconds(10500);
+        await fixture.SnapshotAtAsync(clock.Now, second);
+        Assert.Equal(0L, await fixture.QueryAsync("SELECT COUNT(*) FROM positions WHERE ticket=201"));
+        Assert.Equal(1L, await fixture.QueryAsync("SELECT COUNT(*) FROM positions WHERE ticket=202"));
+    }
+
+    [Fact]
+    public async Task Persistence_RiskThresholdIsSavedBeforeMarketCheckpoint()
+    {
+        var clock = new Clock();
+        await using var fixture = await Fixture.CreateAsync(clock);
+        var position = fixture.Position(204);
+        await fixture.SnapshotAtAsync(clock.Now, position);
+        fixture.Set("_settings", DailyPlanSettings.BalancedDefault with { DailyLoss = 1m });
+        clock.Now = clock.Now.AddMilliseconds(250);
+        await fixture.SnapshotAtAsync(clock.Now, position with { Profit = -2m });
+        var saved = await fixture.Database.LoadTradingDayAsync(fixture.Account.Scope.AccountKey,
+            fixture.Get<DailyState>("_dailyState").ServerDate);
+        Assert.NotNull(saved);
+        Assert.True(saved.Value.State.LossAlerted);
+        Assert.Equal(-2m, saved.Value.State.FloatingPnl);
+    }
+
+    [Fact]
+    public async Task Persistence_FailedWritesDoNotAdvanceSampleOrSnapshotCheckpoints()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var at = fixture.Account.CapturedAtUtc;
+        var position = fixture.Position(203);
+        fixture.Set("_persistenceAvailable", false);
+        await fixture.SnapshotAtAsync(at, position);
+        Assert.Empty(fixture.Get<Dictionary<long, DateTimeOffset>>("_pnlSamplePersistedAt"));
+        Assert.Equal(default, fixture.Get<DateTimeOffset>("_lastSnapshotPersistedAtUtc"));
+        fixture.Set("_persistenceAvailable", true);
+        await fixture.SnapshotAtAsync(at.AddMilliseconds(250), position);
+        Assert.Equal(1L, await fixture.QueryAsync("SELECT COUNT(*) FROM positions"));
+        Assert.Equal(1L, await fixture.QueryAsync("SELECT COUNT(*) FROM position_pnl_samples"));
+    }
+
+    [Theory]
+    [InlineData(TradingPlatform.Mt5)]
+    [InlineData(TradingPlatform.Mt4)]
+    public async Task PetSnapshots_ExistingHoldingsAndReductionsDoNotLookFlatOrReplayOpen(TradingPlatform platform)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.Set("_activePlatform", platform);
+        await fixture.ConnectAsync(true);
+        var position = fixture.Position(501);
+        await fixture.SnapshotAsync(position);
+        Assert.Equal(TradeContextState.Holding, fixture.Pet.Current.TradeContext);
+        Assert.Equal(PetActivity.Review, fixture.ViewModel.PetActivity);
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+
+        var waiting = new PetBehaviorEngine().Advance(fixture.Pet, DateTimeOffset.UtcNow);
+        fixture.Set("_petState", waiting);
+        await fixture.SnapshotAsync(position with { Volume = 0.05m });
+        Assert.Equal(PetActivity.Waiting, fixture.ViewModel.PetActivity);
+        Assert.Equal(TradeContextState.Holding, fixture.Pet.Current.TradeContext);
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+
+        await fixture.SnapshotAsync();
+        Assert.Equal(TradeContextState.Flat, fixture.Pet.Current.TradeContext);
+        Assert.Equal(PetActivity.Idle, fixture.ViewModel.PetActivity);
+    }
+
+    [Theory]
+    [InlineData(TradingPlatform.Mt5)]
+    [InlineData(TradingPlatform.Mt4)]
+    public async Task PetSnapshots_NewOpeningWavesOnceWithoutBlockingThenResumesHolding(TradingPlatform platform)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.Set("_activePlatform", platform);
+        await fixture.SnapshotAsync();
+        var position = fixture.Position(501);
+        await fixture.SnapshotAsync(position);
+        Assert.True(fixture.ViewModel.IsBubbleVisible);
+        Assert.Equal(PetActivity.Waving, fixture.ViewModel.PetActivity);
+        Assert.Equal("开仓了。", fixture.ViewModel.BubbleHeadline);
+        Assert.Null(fixture.Pet.Current.ActiveAlertPriority);
+        Assert.False(fixture.ViewModel.IsAlertActionVisible);
+        var version = fixture.Get<long>("_alertVersion");
+
+        await fixture.SnapshotAsync(position);
+        Assert.Equal(version, fixture.Get<long>("_alertVersion"));
+        await fixture.ExpireBubbleAsync(version);
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+        Assert.Equal(PetActivity.Review, fixture.ViewModel.PetActivity);
+        Assert.Null(fixture.Pet.ResumeActivity);
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(-5)]
+    public async Task PetTradeClose_WithAnotherPositionKeepsHolding(int pnl)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ConnectAsync(true);
+        await fixture.SnapshotAsync(fixture.Position(501));
+        var now = DateTimeOffset.UtcNow;
+        var date = DateOnly.FromDateTime(now.UtcDateTime);
+        var trade = new TradeRecord(fixture.Account.Scope.AccountKey, 502, "OTHER", TradeSide.Buy,
+            now.AddMinutes(-5), now, date, date, 1m, 1.1m, 0.1m, 0.1m, 0m, pnl, true);
+        await fixture.CallAsync("RegisterClosedTradeZoneAsync", trade, true);
+        Assert.Equal(TradeContextState.Holding, fixture.Pet.Current.TradeContext);
+        Assert.Equal(PetActivity.Waiting, fixture.ViewModel.PetActivity);
+        await fixture.SnapshotAsync(fixture.Position(501));
+        Assert.Equal(TradeContextState.Holding, fixture.Pet.Current.TradeContext);
+        Assert.Equal(PetActivity.Waiting, fixture.ViewModel.PetActivity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PetRisk_SnapshotAndOpeningCannotReplaceAlert_ExitUsesLatestPositions(bool stillHolding)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.SnapshotAsync();
+        var alert = new CombinedAlert("pet-risk", AlertPriority.Critical, "Risk", [], DateTimeOffset.UtcNow);
+        await fixture.CallAsync("ShowAlertAsync", alert, PetSignal.Risk, null!, null!, false, true);
+        await fixture.SnapshotAsync(fixture.Position(501));
+        Assert.Equal(PetActivity.Failed, fixture.ViewModel.PetActivity);
+        Assert.Equal("Risk", fixture.ViewModel.BubbleHeadline);
+        if (!stillHolding) await fixture.SnapshotAsync();
+        Assert.Equal(PetActivity.Failed, fixture.ViewModel.PetActivity);
+        if (stillHolding) fixture.Call("AcknowledgeAlert");
+        else await fixture.ExpireBubbleAsync(fixture.Get<long>("_alertVersion"));
+        Assert.Equal(stillHolding ? PetActivity.Review : PetActivity.Idle, fixture.ViewModel.PetActivity);
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+        Assert.Null(fixture.Pet.Current.ActiveAlertPriority);
+    }
+
+    [Fact]
+    public async Task PetReconnect_UsesFreshSnapshotAndOldBubbleTimerCannotClearNewAlert()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.SnapshotAsync();
+        await fixture.SnapshotAsync(fixture.Position(501));
+        var oldVersion = fixture.Get<long>("_alertVersion");
+        await fixture.ConnectAsync(false);
+        Assert.Equal(TradeContextState.Disconnected, fixture.Pet.Current.TradeContext);
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+        Assert.Equal(PetActivity.Idle, fixture.ViewModel.PetActivity);
+        await fixture.ConnectAsync(true);
+        Assert.Equal(TradeContextState.Disconnected, fixture.Pet.Current.TradeContext);
+        await fixture.SnapshotAsync(fixture.Position(501));
+        Assert.Equal(PetActivity.Review, fixture.ViewModel.PetActivity);
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+
+        var alert = new CombinedAlert("new-risk", AlertPriority.Critical, "New risk", [], DateTimeOffset.UtcNow);
+        await fixture.CallAsync("ShowAlertAsync", alert, PetSignal.Risk, null!, null!, false, true);
+        await fixture.ExpireBubbleAsync(oldVersion);
+        Assert.True(fixture.ViewModel.IsBubbleVisible);
+        Assert.Equal(PetActivity.Failed, fixture.ViewModel.PetActivity);
+        Assert.Equal("New risk", fixture.ViewModel.BubbleHeadline);
+    }
+
+    [Fact]
+    public async Task PetOpening_RespectsFocusMode()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.SnapshotAsync();
+        fixture.ViewModel.IsFocusMode = true;
+        await fixture.SnapshotAsync(fixture.Position(501));
+        Assert.Equal(PetActivity.Review, fixture.ViewModel.PetActivity);
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+    }
+
+    [Fact]
+    public async Task PetOpening_RiskPreemptsWaveAndSurvivesItsOldTimer()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.SnapshotAsync();
+        await fixture.SnapshotAsync(fixture.Position(501));
+        var openingVersion = fixture.Get<long>("_alertVersion");
+        var alert = new CombinedAlert("opening-risk", AlertPriority.Important, "Opening risk", [], DateTimeOffset.UtcNow);
+        await fixture.CallAsync("ShowAlertAsync", alert, PetSignal.Risk, null!, null!, false, true);
+        Assert.Equal(PetActivity.Failed, fixture.ViewModel.PetActivity);
+        Assert.True(fixture.ViewModel.IsAlertActionVisible);
+        await fixture.ExpireBubbleAsync(openingVersion);
+        Assert.True(fixture.ViewModel.IsBubbleVisible);
+        Assert.Equal("Opening risk", fixture.ViewModel.BubbleHeadline);
+        fixture.Call("AcknowledgeAlert");
+        Assert.Equal(PetActivity.Review, fixture.ViewModel.PetActivity);
+    }
+
+    [Fact]
+    public async Task PetAccountSwitch_DiscardsOldAlertAndUsesNewAccountPositions()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ConnectAsync(true);
+        await fixture.SnapshotAsync(fixture.Position(501));
+        var alert = new CombinedAlert("old-account-risk", AlertPriority.Critical, "Old account", [], DateTimeOffset.UtcNow);
+        await fixture.CallAsync("ShowAlertAsync", alert, PetSignal.Risk, null!, null!, false, true);
+        var next = fixture.Account with { Scope = new AccountScope("Other", 2) };
+        await fixture.CallAsync("HandleSnapshotAsync", new Mt5SnapshotBatch(next, [], [], 0, []));
+        Assert.Equal(TradeContextState.Flat, fixture.Pet.Current.TradeContext);
+        Assert.Equal(PetActivity.Idle, fixture.ViewModel.PetActivity);
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+        Assert.Null(fixture.Pet.Current.ActiveAlertPriority);
+    }
+
+    [Fact]
+    public async Task PetDailyTarget_UsesCalmFeedbackAndKeepsFlatAccountFlat()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.SnapshotAsync();
+        fixture.Set("_settings", DailyPlanSettings.BalancedDefault with { DailyTarget = 1m });
+        fixture.Get<Dictionary<long, DealRecord>>("_deals")[701] = new(701, 701, 701, "TEST", TradeSide.Buy,
+            DealEntryKind.Out, 0.1m, 1m, 5m, 0m, 0m, 0m, DateTimeOffset.UtcNow);
+        fixture.Call("InvalidateAnalytics");
+        await fixture.CallAsync("RecalculateDailyAsync", false);
+        Assert.Equal(PetActivity.Waiting, fixture.ViewModel.PetActivity);
+        Assert.Equal(PetMood.Calm, fixture.Pet.Current.Mood);
+        Assert.Equal(TradeContextState.Flat, fixture.Pet.Current.TradeContext);
+        Assert.True(fixture.ViewModel.IsAlertActionVisible);
+    }
+
     [Fact]
     public async Task VisibleBehaviorSettings_SaveWithoutRemovedPlanDeviationField()
     {
@@ -54,6 +303,113 @@ public sealed class FunctionalRepairTests
         await fixture.Sessions.SwitchAsync(next.Scope.AccountKey);
         fixture.Set("_account", next);
         fixture.Get<Dictionary<long, PositionSnapshot>>("_positions").Clear();
+        fixture.Scheduler.FiveMinutes.TrySetResult();
+        await fixture.Get<Task>("_snoozedAlertTask").WaitAsync(TimeSpan.FromSeconds(5));
+        await fixture.CallAsync("DrainDeferredAlertsAsync");
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FloatingLoss_MuteCoversAllStagesUntilRecoveryOrFlat(bool flat)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.AddPosition(103, "LOSS");
+        await fixture.EvaluateFloatingLossAsync(-150m);
+        Assert.True(fixture.ViewModel.CanMuteCurrentAlert);
+        Assert.Equal("本轮静音", fixture.ViewModel.MuteCurrentAlertText);
+        fixture.Call("MuteCurrentTradeAlert");
+        await fixture.EvaluateFloatingLossAsync(-350m);
+        await fixture.CallAsync("DrainDeferredAlertsAsync");
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+
+        if (flat) fixture.Get<Dictionary<long, PositionSnapshot>>("_positions").Clear();
+        await fixture.EvaluateFloatingLossAsync(flat ? -350m : 0m);
+        fixture.AddPosition(104, "NEW-LOSS");
+        await fixture.EvaluateFloatingLossAsync(-150m);
+        Assert.True(fixture.ViewModel.IsBubbleVisible);
+    }
+
+    [Theory]
+    [InlineData("AcknowledgeAlert")]
+    [InlineData("DismissActiveAlert")]
+    public async Task FloatingLoss_HigherAlertDiscardsQueuedLowerStages(string dismiss)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.AddPosition(103, "LOSS");
+        var blocker = new CombinedAlert("blocker", AlertPriority.Important, "Busy", [], fixture.Account.CapturedAtUtc);
+        await fixture.CallAsync("ShowAlertAsync", blocker, PetSignal.Risk, null!, null!, false, true);
+        await fixture.EvaluateFloatingLossAsync(-150m);
+        Assert.Equal("Busy", fixture.ViewModel.BubbleHeadline);
+        await fixture.EvaluateFloatingLossAsync(-350m);
+        Assert.NotEqual("Busy", fixture.ViewModel.BubbleHeadline);
+        fixture.Call(dismiss);
+        await fixture.CallAsync("DrainDeferredAlertsAsync");
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+    }
+
+    [Theory]
+    [InlineData("AcknowledgeAlert")]
+    [InlineData("MuteCurrentTradeAlert")]
+    public async Task FloatingLoss_ActionOnHigherStageCancelsEarlierSnooze(string action)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.AddPosition(103, "LOSS");
+        await fixture.EvaluateFloatingLossAsync(-150m);
+        fixture.Call("SnoozeAlert");
+        await fixture.Scheduler.Scheduled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await fixture.EvaluateFloatingLossAsync(-350m);
+        fixture.Call(action);
+        fixture.Scheduler.FiveMinutes.TrySetResult();
+        await fixture.Get<Task>("_snoozedAlertTask").WaitAsync(TimeSpan.FromSeconds(5));
+        await fixture.CallAsync("DrainDeferredAlertsAsync");
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+    }
+
+    [Fact]
+    public async Task FloatingLoss_AcknowledgementSuppressesSameStageButAllowsEscalation()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.AddPosition(103, "LOSS");
+        await fixture.EvaluateFloatingLossAsync(-150m);
+        fixture.Call("AcknowledgeAlert");
+        await fixture.EvaluateFloatingLossAsync(-90m);
+        await fixture.EvaluateFloatingLossAsync(-160m);
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+        await fixture.EvaluateFloatingLossAsync(-250m);
+        Assert.True(fixture.ViewModel.IsBubbleVisible);
+    }
+
+    [Fact]
+    public async Task FloatingLoss_SnoozeShowsOnceAndDoesNotRepeatAfterAcknowledgement()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.AddPosition(103, "LOSS");
+        await fixture.EvaluateFloatingLossAsync(-150m);
+        fixture.Call("SnoozeAlert");
+        await fixture.Scheduler.Scheduled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+        fixture.Scheduler.FiveMinutes.TrySetResult();
+        await fixture.Get<Task>("_snoozedAlertTask").WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(fixture.ViewModel.IsBubbleVisible);
+        fixture.Call("AcknowledgeAlert");
+        await fixture.EvaluateFloatingLossAsync(-160m);
+        await fixture.CallAsync("DrainDeferredAlertsAsync");
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+    }
+
+    [Fact]
+    public async Task FloatingLoss_PreviousEpisodeSnoozeCannotReturnInNewEpisode()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.AddPosition(103, "LOSS");
+        await fixture.EvaluateFloatingLossAsync(-150m);
+        fixture.Call("SnoozeAlert");
+        await fixture.Scheduler.Scheduled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await fixture.EvaluateFloatingLossAsync(0m);
+        await fixture.EvaluateFloatingLossAsync(-160m);
+        fixture.Call("DismissActiveAlert");
         fixture.Scheduler.FiveMinutes.TrySetResult();
         await fixture.Get<Task>("_snoozedAlertTask").WaitAsync(TimeSpan.FromSeconds(5));
         await fixture.CallAsync("DrainDeferredAlertsAsync");
@@ -150,7 +506,8 @@ public sealed class FunctionalRepairTests
         public required AccountSnapshot Account { get; init; }
         public required AccountSessionCoordinator Sessions { get; init; }
         public required Scheduler Scheduler { get; init; }
-        public static async Task<Fixture> CreateAsync()
+        public required string DatabasePath { get; init; }
+        public static async Task<Fixture> CreateAsync(TimeProvider? timeProvider = null)
         {
             var root = Path.Combine(Path.GetTempPath(), $"tradepet-functional-{Guid.NewGuid():N}");
             Directory.CreateDirectory(root);
@@ -162,13 +519,13 @@ public sealed class FunctionalRepairTests
             var sessions = new AccountSessionCoordinator();
             var viewModel = new MainViewModel(scheduler);
             var runtime = new TradePetRuntime(viewModel, new(database, database, new ReviewPackageWriter(),
-                new ReviewAttachmentStore(database, attachments), new ReviewBackupService(database, attachments, databasePath), TimeProvider.System,
+                new ReviewAttachmentStore(database, attachments), new ReviewBackupService(database, attachments, databasePath), timeProvider ?? TimeProvider.System,
                 scheduler, sessions, new MaintenanceCoordinator(), Path.Combine(root, "automatic")));
-            var account = new AccountSnapshot(new("Functional", 1), "USD", 10000m, 9990m, -10m, 2, DateTimeOffset.UtcNow);
+            var account = new AccountSnapshot(new("Functional", 1), "USD", 10000m, 9990m, -10m, 2, (timeProvider ?? TimeProvider.System).GetUtcNow());
             await database.UpsertAccountAsync(account);
             await sessions.SwitchAsync(account.Scope.AccountKey);
             var fixture = new Fixture { Database = database, ViewModel = viewModel, Runtime = runtime,
-                Account = account, Sessions = sessions, Scheduler = scheduler };
+                Account = account, Sessions = sessions, Scheduler = scheduler, DatabasePath = databasePath };
             fixture.Set("_account", account);
             fixture.Set("_behaviorPolicies", BehaviorPolicySet.CreateDefault(account.Scope.AccountKey));
             fixture.Set("_settings", DailyPlanSettings.BalancedDefault with { StopLossReminderEnabled = true });
@@ -181,10 +538,40 @@ public sealed class FunctionalRepairTests
         public void Set(string name, object value) => typeof(TradePetRuntime).GetField(name, Flags)!.SetValue(Runtime, value);
         public object? Call(string name, params object[] args) => typeof(TradePetRuntime).GetMethod(name, Flags)!.Invoke(Runtime, args);
         public Task CallAsync(string name, params object[] args) => (Task)Call(name, args)!;
+        public PetBehaviorState Pet => Get<PetBehaviorState>("_petState");
+        public PositionSnapshot Position(long id) => new(id, id, "TEST", TradeSide.Buy,
+            0.1m, 1m, 1m, 0m, 0.9m, 0m, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        public Task SnapshotAsync(params PositionSnapshot[] positions) => CallAsync("HandleSnapshotAsync",
+            new Mt5SnapshotBatch(Account with { CapturedAtUtc = DateTimeOffset.UtcNow }, positions, [], 0, []));
+        public Task SnapshotAtAsync(DateTimeOffset at, params PositionSnapshot[] positions) => CallAsync("HandleSnapshotAsync",
+            new Mt5SnapshotBatch(Account with { CapturedAtUtc = at }, positions, [], 0, []));
+        public async Task<object?> QueryAsync(string sql)
+        {
+            await using var connection = new SqliteConnection($"Data Source={DatabasePath}");
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            return await command.ExecuteScalarAsync();
+        }
+        public Task ConnectAsync(bool connected) => CallAsync("HandleConnectionAsync",
+            ProtocolEnvelope.Create("pet-test", 1, "connection", new { connected }, Account.Scope.AccountKey));
+        public Task ExpireBubbleAsync(long version) => CallAsync("HideBubbleLaterAsync", version, TimeSpan.Zero);
+        public Task EvaluateFloatingLossAsync(decimal pnl)
+        {
+            var account = Account with { FloatingPnl = pnl, CapturedAtUtc = DateTimeOffset.UtcNow };
+            Set("_account", account);
+            return CallAsync("EvaluateFloatingLossAlertsAsync", account, false);
+        }
         public void AddPosition(long id, string symbol) => Get<Dictionary<long, PositionSnapshot>>("_positions")[id] =
             new(id, id, symbol, TradeSide.Buy, 0.1m, 1m, 1m, -5m, 0m, 0m,
                 Account.CapturedAtUtc.AddMinutes(-5), Account.CapturedAtUtc);
         public ValueTask DisposeAsync() => Runtime.DisposeAsync();
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private sealed class Scheduler : IAsyncScheduler
@@ -193,6 +580,7 @@ public sealed class FunctionalRepairTests
         public TaskCompletionSource FiveMinutes { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken = default)
         {
+            if (delay == TimeSpan.Zero) return;
             if (delay != TimeSpan.FromMinutes(5)) { await Task.Delay(Timeout.Infinite, cancellationToken); return; }
             Scheduled.TrySetResult();
             await FiveMinutes.Task.WaitAsync(cancellationToken);

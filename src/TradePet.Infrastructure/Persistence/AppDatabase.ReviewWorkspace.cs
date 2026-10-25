@@ -1071,19 +1071,33 @@ public sealed partial class AppDatabase
         return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    public async Task AddPositionPnlSampleAsync(PositionPnlSample sample, CancellationToken cancellationToken = default)
+    public Task AddPositionPnlSampleAsync(PositionPnlSample sample, CancellationToken cancellationToken = default) =>
+        AddPositionPnlSamplesAsync([sample], cancellationToken);
+
+    public async Task AddPositionPnlSamplesAsync(IReadOnlyCollection<PositionPnlSample> samples, CancellationToken cancellationToken = default)
     {
+        if (samples.Count == 0) return;
         await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)transaction;
         command.CommandText = """
             INSERT OR REPLACE INTO position_pnl_samples(account_key, position_id, captured_at_utc, payload_json)
             VALUES ($account, $position, $captured, $payload);
             """;
-        command.Parameters.AddWithValue("$account", sample.TradeKey.AccountKey);
-        command.Parameters.AddWithValue("$position", sample.TradeKey.PositionId);
-        command.Parameters.AddWithValue("$captured", Format(sample.CapturedAtUtc));
-        command.Parameters.AddWithValue("$payload", Serialize(sample));
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        var account = command.Parameters.Add("$account", SqliteType.Text);
+        var position = command.Parameters.Add("$position", SqliteType.Integer);
+        var captured = command.Parameters.Add("$captured", SqliteType.Text);
+        var payload = command.Parameters.Add("$payload", SqliteType.Text);
+        foreach (var sample in samples)
+        {
+            account.Value = sample.TradeKey.AccountKey;
+            position.Value = sample.TradeKey.PositionId;
+            captured.Value = Format(sample.CapturedAtUtc);
+            payload.Value = Serialize(sample);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task AddBehaviorOccurrenceAsync(BehaviorOccurrence occurrence, CancellationToken cancellationToken = default)

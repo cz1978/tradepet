@@ -74,6 +74,94 @@ class FakeApi(ReadOnlyMt5Api):
 
 
 class WorkerTests(unittest.TestCase):
+    @staticmethod
+    def opening_deal():
+        return types.SimpleNamespace(ticket=501, order=501, position_id=11, symbol="XAUUSD.s",
+                                     type=0, entry=0, volume=0.02, price=3352.0, profit=0.0,
+                                     commission=-0.1, swap=0.0, fee=0.0, time_msc=1_777_000_000_000)
+
+    def test_unchanged_snapshots_keep_live_data_without_requerying_position_history(self) -> None:
+        api = FakeApi()
+        api.positions_result = (api.position, types.SimpleNamespace(**{**vars(api.position), "ticket": 12, "identifier": 12}))
+        api.position_history_result = (self.opening_deal(),)
+        output = io.StringIO()
+        worker = TradePetMt5Worker("C:/terminal64.exe", api, JsonLineEmitter(output))
+        with patch.object(api, "deals_for_position", wraps=api.deals_for_position) as history:
+            for index in range(80):
+                api.position.profit = -8.0 + index / 10
+                with patch("tradepet_mt5_worker.time.monotonic", return_value=index * 0.25):
+                    self.assertTrue(worker.emit_snapshot())
+            self.assertEqual(2, history.call_count)
+        snapshots = [json.loads(line) for line in output.getvalue().splitlines() if json.loads(line)["kind"] == "snapshot"]
+        self.assertEqual(80, len(snapshots))
+        self.assertAlmostEqual(-0.1, snapshots[-1]["payload"]["positions"][0]["profit"])
+
+    def test_position_history_refreshes_on_trade_changes_and_bounded_expiry(self) -> None:
+        api = FakeApi()
+        api.position_history_result = (self.opening_deal(),)
+        worker = TradePetMt5Worker("C:/terminal64.exe", api, JsonLineEmitter(io.StringIO()))
+        with patch.object(api, "deals_for_position", wraps=api.deals_for_position) as history:
+            with patch("tradepet_mt5_worker.time.monotonic", return_value=0):
+                worker.emit_snapshot()
+                api.position.volume = 0.01
+                worker.emit_snapshot()
+                api.position.type = 1
+                worker.emit_snapshot()
+                self.assertEqual(3, history.call_count)
+            with patch("tradepet_mt5_worker.time.monotonic", return_value=30):
+                worker.emit_snapshot()
+            self.assertEqual(4, history.call_count)
+
+    def test_empty_or_failed_position_history_retries_without_caching_failure(self) -> None:
+        api = FakeApi()
+        worker = TradePetMt5Worker("C:/terminal64.exe", api, JsonLineEmitter(io.StringIO()))
+        with patch.object(api, "deals_for_position", wraps=api.deals_for_position) as history:
+            for at in (0, 0.25, 0.5, 1):
+                with patch("tradepet_mt5_worker.time.monotonic", return_value=at):
+                    worker.emit_snapshot()
+            self.assertEqual(2, history.call_count)
+            api.position_history_result = None
+            with patch("tradepet_mt5_worker.time.monotonic", return_value=2):
+                self.assertFalse(worker._emit_open_position_history(api.positions_result))
+                api.position_history_result = (self.opening_deal(),)
+                self.assertTrue(worker._emit_open_position_history(api.positions_result))
+            self.assertEqual(4, history.call_count)
+
+    def test_position_history_cache_resets_for_account_clock_reconnect_and_closed_positions(self) -> None:
+        api = FakeApi()
+        api.position_history_result = (self.opening_deal(),)
+        worker = TradePetMt5Worker("C:/terminal64.exe", api, JsonLineEmitter(io.StringIO()))
+        worker.connect()
+        with patch.object(api, "deals_for_position", wraps=api.deals_for_position) as history, \
+                patch("tradepet_mt5_worker.time.monotonic", return_value=0):
+            worker.emit_snapshot()
+            api.account.login = 456
+            worker.emit_snapshot()
+            worker._set_server_utc_offset(3600)
+            worker.emit_snapshot()
+            worker.disconnect()
+            worker.connect()
+            worker.emit_snapshot()
+            api.positions_result = ()
+            worker.emit_snapshot()
+            self.assertEqual({}, worker._position_history_cache)
+            api.positions_result = (api.position,)
+            worker.emit_snapshot()
+            self.assertEqual(5, history.call_count)
+
+    def test_partial_history_failure_does_not_cache_unemitted_deals(self) -> None:
+        api = FakeApi()
+        api.positions_result = (api.position, types.SimpleNamespace(**{**vars(api.position), "identifier": 12}))
+        output = io.StringIO()
+        worker = TradePetMt5Worker("C:/terminal64.exe", api, JsonLineEmitter(output))
+        with patch.object(api, "deals_for_position", side_effect=[(self.opening_deal(),), None]):
+            self.assertFalse(worker._emit_open_position_history(api.positions_result))
+        self.assertEqual({}, worker._position_history_cache)
+        api.position_history_result = (self.opening_deal(),)
+        self.assertTrue(worker._emit_open_position_history(api.positions_result))
+        deals = [json.loads(line) for line in output.getvalue().splitlines() if json.loads(line)["kind"] == "deals"]
+        self.assertEqual(501, deals[0]["payload"]["deals"][0]["ticket"])
+
     def test_once_emits_only_allowed_envelope_kinds(self) -> None:
         output = io.StringIO()
         worker = TradePetMt5Worker("C:/terminal64.exe", FakeApi(), JsonLineEmitter(output))

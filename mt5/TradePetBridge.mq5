@@ -1,10 +1,10 @@
 #property copyright "TradePet"
-#property version   "1.20"
+#property version   "1.21"
 #property strict
 #property description "TradePet bridge for read-only trade observation, chart objects, macro calendar and loss-zone overlays."
 
 input string InpPipeName = "TradePetBridge.v1";
-input int InpChartScanMilliseconds = 500;
+input int InpChartScanMilliseconds = 5000;
 input int InpHeartbeatMilliseconds = 1000;
 input int InpCommandPollMilliseconds = 1000;
 input bool InpEconomicCalendar = true;
@@ -27,6 +27,8 @@ bool g_trade_dirty = false;
 bool g_chart_dirty = true;
 bool g_snapshot_sent = false;
 bool g_calendar_diagnostic_logged = false;
+bool g_previous_create_events = false;
+bool g_previous_delete_events = false;
 string g_previous_keys[];
 string g_previous_hashes[];
 string g_previous_payloads[];
@@ -34,13 +36,20 @@ string g_previous_payloads[];
 int OnInit()
   {
    g_started_at = GetMicrosecondCount();
+   g_previous_create_events = (bool)ChartGetInteger(0, CHART_EVENT_OBJECT_CREATE);
+   g_previous_delete_events = (bool)ChartGetInteger(0, CHART_EVENT_OBJECT_DELETE);
+   ChartSetInteger(0, CHART_EVENT_OBJECT_CREATE, true);
+   ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, true);
    EventSetMillisecondTimer(100);
+   PrintFormat("TradePet Bridge 1.2.1 initialized; chart fallback=%d ms", MathMax(5000, InpChartScanMilliseconds));
    return(INIT_SUCCEEDED);
   }
 
 void OnDeinit(const int reason)
   {
    EventKillTimer();
+   ChartSetInteger(0, CHART_EVENT_OBJECT_CREATE, g_previous_create_events);
+   ChartSetInteger(0, CHART_EVENT_OBJECT_DELETE, g_previous_delete_events);
    DeleteManagedLossZones();
    ClosePipe();
   }
@@ -59,7 +68,10 @@ void OnChartEvent(
    const double &dparam,
    const string &sparam)
   {
-   if(id == CHARTEVENT_OBJECT_CREATE || id == CHARTEVENT_OBJECT_CHANGE || id == CHARTEVENT_OBJECT_DELETE)
+   if(StringFind(sparam, LOSS_ZONE_PREFIX) == 0)
+      return;
+   if(id == CHARTEVENT_OBJECT_CREATE || id == CHARTEVENT_OBJECT_CHANGE ||
+      id == CHARTEVENT_OBJECT_DELETE || id == CHARTEVENT_OBJECT_DRAG || id == CHARTEVENT_CHART_CHANGE)
       g_chart_dirty = true;
   }
 
@@ -76,7 +88,10 @@ void OnTimer()
          g_trade_dirty = false;
      }
 
-   if(g_chart_dirty || now - g_last_chart_scan >= (uint)MathMax(100, InpChartScanMilliseconds))
+   // Coalesce host-chart edits; other charts and programmatic edits use the bounded fallback.
+   // The minimum also applies to saved settings from older bridge versions.
+   if((g_chart_dirty && (!g_snapshot_sent || now - g_last_chart_scan >= 500)) ||
+      now - g_last_chart_scan >= (uint)MathMax(5000, InpChartScanMilliseconds))
      {
       ScanCharts();
       g_last_chart_scan = now;
@@ -117,7 +132,7 @@ bool EnsurePipe(const uint now)
    if(g_pipe == INVALID_HANDLE)
       return(false);
 
-   SendEnvelope("hello", "{\"bridgeVersion\":\"1.2.0\",\"terminalPath\":\"" +
+   SendEnvelope("hello", "{\"bridgeVersion\":\"1.2.1\",\"terminalPath\":\"" +
       JsonEscape(TerminalInfoString(TERMINAL_PATH)) + "\"}");
    g_chart_dirty = true;
    g_snapshot_sent = false;

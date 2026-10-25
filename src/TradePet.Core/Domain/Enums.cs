@@ -157,4 +157,5 @@ public enum PetSignal
     ProfitClosed,
     LossClosed,
     Risk,
+    DailyTargetReached,
 }

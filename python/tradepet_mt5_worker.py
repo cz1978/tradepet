@@ -158,6 +158,7 @@ class TradePetMt5Worker:
         self._deal_history_initialized = False
         self._server_utc_offset_seconds = 0
         self._symbol_specifications: dict[str, dict[str, Any]] = {}
+        self._position_history_cache: dict[int, tuple[tuple[Any, ...], float]] = {}
 
     def enqueue_command(self, command: WorkerCommand) -> None:
         self._commands.put(command)
@@ -177,6 +178,7 @@ class TradePetMt5Worker:
         detected_offset = self._api.timestamp_offset_seconds()
         if detected_offset is not None:
             self._set_server_utc_offset(detected_offset)
+        self._position_history_cache.clear()
         self._connected = True
         account_changed = self._activate_account(self._make_account_key(account))
         connection_payload = {
@@ -198,6 +200,7 @@ class TradePetMt5Worker:
         if self._connected:
             self._api.shutdown()
         self._connected = False
+        self._position_history_cache.clear()
 
     def emit_hello(self) -> None:
         self._emitter.emit(
@@ -333,16 +336,32 @@ class TradePetMt5Worker:
             return None
 
     def _emit_open_position_history(self, positions: Iterable[Any]) -> bool:
+        positions = tuple(positions)
+        live_ids = {int(getattr(item, "identifier", 0) or getattr(item, "ticket", 0)) for item in positions}
+        self._position_history_cache = {
+            key: value for key, value in self._position_history_cache.items() if key in live_ids
+        }
+        now = time.monotonic()
         all_deals: list[Any] = []
+        cache_updates: dict[int, tuple[tuple[Any, ...], float]] = {}
         for position in positions:
             position_id = int(getattr(position, "identifier", 0) or getattr(position, "ticket", 0))
             if position_id:
+                signature = tuple(getattr(position, field, None) for field in
+                                  ("ticket", "symbol", "type", "volume", "price_open", "time_update_msc"))
+                cached = self._position_history_cache.get(position_id)
+                if cached is not None and cached[0] == signature and now < cached[1]:
+                    continue
                 deals = self._api.deals_for_position(position_id)
                 if deals is None:
                     self._emit_read_error("history_deals_get_position")
                     return False
                 all_deals.extend(deals)
+                # Live deals still arrive through the separate half-second incremental query.
+                # Empty history can race a new position: retry soon instead of caching for 30 seconds.
+                cache_updates[position_id] = (signature, now + (30.0 if deals else 1.0))
         self._emit_filtered_deals(all_deals)
+        self._position_history_cache.update(cache_updates)
         return True
 
     def _emit_filtered_deals(
@@ -477,6 +496,7 @@ class TradePetMt5Worker:
             return
         self._server_utc_offset_seconds = offset
         self._seen_deal_tickets.clear()
+        self._position_history_cache.clear()
         self._clear_history_queue()
         self._history_from = utc_now() - timedelta(days=7)
         self._deal_history_initialized = False
@@ -507,6 +527,7 @@ class TradePetMt5Worker:
         changed = self._account_key is not None and self._account_key != account_key
         if changed:
             self._seen_deal_tickets.clear()
+            self._position_history_cache.clear()
             self._clear_history_queue()
             self._symbol_specifications.clear()
             self._history_from = utc_now() - timedelta(days=7)
@@ -528,6 +549,7 @@ class TradePetMt5Worker:
     def _emit_connection(self, connected: bool, extra: dict[str, Any]) -> None:
         if self._connected and not connected:
             self._connected = False
+            self._position_history_cache.clear()
         payload = {"connected": connected, "terminalPath": self._terminal_path, **extra}
         self._emitter.emit("connection", payload, self._account_key)
 

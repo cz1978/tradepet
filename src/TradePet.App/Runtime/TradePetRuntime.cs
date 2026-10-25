@@ -132,7 +132,10 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
     private readonly AsyncLocal<RuntimeOperationMarker?> _runtimeOperation = new();
     private DateTimeOffset _lastEquitySampleAtUtc;
     private DateTimeOffset _lastSnapshotPersistedAtUtc;
+    private DateTimeOffset _lastAccountPersistedAtUtc;
+    private Dictionary<long, PositionSnapshot>? _persistedPositions;
     private DateTimeOffset _lastDailyStatePersistedAtUtc;
+    private DailyState? _persistedDailyState;
     private DateTimeOffset _lastReviewUiAtUtc;
     private DailyPlanSettings _settings = DailyPlanSettings.BalancedDefault;
     private decimal _savedLossZoneTolerance = 200m;
@@ -1158,6 +1161,12 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
 
                         switch (envelope.Kind)
                         {
+                            case "hello":
+                                if (envelope.Payload.TryGetProperty("bridgeVersion", out var bridgeVersion) &&
+                                    bridgeVersion.ValueKind == JsonValueKind.String &&
+                                    Version.TryParse(bridgeVersion.GetString(), out var reportedVersion))
+                                    AppLog.Write($"MT5 Bridge running version: {reportedVersion}.");
+                                break;
                             case "heartbeat":
                                 await HandleHeartbeatAsync(BridgePayloadMapper.MapHeartbeat(envelope));
                                 break;
@@ -1237,7 +1246,9 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _mt4HistoryReady = false;
             _suppressNextFloatingLossNotification = true;
             _historySyncTracker.Reset();
-            _petState = _petBehavior.ApplySignal(_petState, PetSignal.Disconnected, _timeProvider.GetUtcNow());
+            _deferredAlerts.Clear();
+            _snoozedAlerts.Clear();
+            DismissActiveAlert();
             await OnUiAsync(() =>
             {
                 _viewModel.ConnectionText = waitingForTerminal ? "等待手动启动交易终端" : "交易终端已断开";
@@ -1254,6 +1265,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         }
 
         _workerSession.Connect(envelope.AccountKey);
+        SynchronizePetTradeContext();
         _historySyncTracker.Reset();
         if (_serverDateAuthoritative && _worker is not null && !string.IsNullOrWhiteSpace(envelope.AccountKey))
         {
@@ -1265,6 +1277,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.ConnectionText = "交易终端已连接";
             _viewModel.PositionDataStale = false;
             _viewModel.RiskText = FormatRiskText(_dailyState);
+            _viewModel.PetActivity = _petState.Current.Activity;
         });
     }
 
@@ -1296,6 +1309,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         if (accountChanged)
         {
             _deferredAlerts.Clear();
+            _snoozedAlerts.Clear();
+            ResetFloatingLossEpisode();
             _activeAlertContext = null;
             DismissActiveAlert();
             InvalidateAnalytics();
@@ -1340,6 +1355,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _workerSession.ResetForAccount(batch.Account.Scope.AccountKey);
             _lastEquitySampleAtUtc = default;
             _lastSnapshotPersistedAtUtc = default;
+            _lastAccountPersistedAtUtc = default;
+            _persistedPositions = null;
             _lastDailyStatePersistedAtUtc = default;
         }
         else
@@ -1370,13 +1387,15 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             ? _positionDiffer.Diff(previous, batch.Positions, batch.Account.CapturedAtUtc, usePositionIdentity: _activePlatform == TradingPlatform.Mt4)
             : [];
         var persistSnapshot = accountChanged || !_hasInitialSnapshot || changes.Count > 0 ||
-                              batch.Account.CapturedAtUtc - _lastSnapshotPersistedAtUtc >= TimeSpan.FromSeconds(1);
+                              batch.Account.CapturedAtUtc - _lastSnapshotPersistedAtUtc >= TimeSpan.FromSeconds(5);
 
-        if (persistSnapshot)
+        if (accountChanged || !_hasInitialSnapshot || changes.Count > 0 ||
+            batch.Account.CapturedAtUtc - _lastAccountPersistedAtUtc >= TimeSpan.FromSeconds(5))
         {
-            await TryPersistLiveAsync(
+            if (await TryPersistLiveAsync(
                 () => _database.UpsertAccountAsync(batch.Account, _cancellation.Token),
-                "更新账户快照");
+                "更新账户快照"))
+                _lastAccountPersistedAtUtc = batch.Account.CapturedAtUtc;
         }
         if ((accountChanged || clockUpdate?.ContextChanged == true) && batch.ServerUtcOffsetSeconds is not null)
         {
@@ -1401,22 +1420,29 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
 
         if (persistSnapshot)
         {
-            await TryPersistLiveAsync(
+            var unchanged = _persistedPositions is not null && _persistedPositions.Count == batch.Positions.Count &&
+                batch.Positions.All(position => _persistedPositions.TryGetValue(position.Ticket, out var stored) &&
+                    position with { CapturedAtUtc = stored.CapturedAtUtc } == stored);
+            if (unchanged || await TryPersistLiveAsync(
                 () => _database.ReplacePositionsAsync(batch.Account.Scope.AccountKey, batch.Positions, _cancellation.Token),
-                "保存当前持仓");
-            _lastSnapshotPersistedAtUtc = batch.Account.CapturedAtUtc;
+                "保存当前持仓"))
+            {
+                _persistedPositions = batch.Positions.ToDictionary(position => position.Ticket);
+                _lastSnapshotPersistedAtUtc = batch.Account.CapturedAtUtc;
+            }
         }
         await UpdatePositionUiAsync(batch.Positions);
         await UpdateDataHealthAsync();
-        if (_hasInitialSnapshot && _serverDateAuthoritative)
-        {
-            foreach (var change in changes)
-            {
-                await HandlePositionChangeAsync(change);
-            }
-        }
-
         _workerSession.MarkSnapshotReceived(requiresDealHistory: _activePlatform != TradingPlatform.Mt4 || _mt4HistoryAvailable);
+        SynchronizePetTradeContext();
+        await OnUiAsync(() => _viewModel.PetActivity = _petState.Current.Activity);
+        foreach (var change in changes)
+        {
+            if (change.Kind == TradeDomainEventKind.Opened && change.Current is { } opened)
+                await ShowOpeningFeedbackAsync(opened, change.ObservedAtUtc);
+            if (_serverDateAuthoritative)
+                await HandlePositionChangeAsync(change);
+        }
         if (_activePlatform == TradingPlatform.Mt4 && !_mt4HistoryAvailable)
         {
             await OnUiAsync(() =>
@@ -1703,7 +1729,6 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             observedAtUtc);
         await AddTimelineAsync(TimelineKind.TradeOpened,
             $"{trade.Symbol} {FormatSide(trade.Side)} {trade.OpeningVolume:0.##} 手，入场价 {trade.EntryPrice:0.#####}");
-        _petState = _petBehavior.ApplySignal(_petState, PetSignal.TradeOpened, observedAtUtc);
         var alertDelivered = false;
         if (openAlert is not null)
         {
@@ -1720,10 +1745,6 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
                 PetSignal.Risk,
                 LossZoneEngine.IsConfirmedLossZone(result.Zone) ? result.Zone : null,
                 trade.EntryPrice);
-        }
-        else
-        {
-            await ShowSpeechAsync("开仓了。", $"{trade.Symbol}\n{FormatSide(trade.Side)} {trade.OpeningVolume:0.##} 手\n入场价 {trade.EntryPrice:0.#####}", TimeSpan.FromSeconds(6));
         }
         foreach (var evaluation in liveBehavior.Evaluations.Where(item => item.Triggered))
         {
@@ -1831,7 +1852,9 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         await AddTimelineAsync(TimelineKind.TradeClosed,
             $"{trade.Symbol} 平仓 {(trade.NetPnl >= 0m ? "+" : string.Empty)}{trade.NetPnl:0.##}");
         var signal = trade.NetPnl >= 0m ? PetSignal.ProfitClosed : PetSignal.LossClosed;
+        SynchronizePetTradeContext();
         _petState = _petBehavior.ApplySignal(_petState, signal, trade.ClosedAtUtc ?? _timeProvider.GetUtcNow());
+        await OnUiAsync(() => _viewModel.PetActivity = _petState.Current.Activity);
         var shouldNotifyLossZone = LossZoneEngine.ShouldNotifyLossClose(trade, result.Zone);
         if (_viewModel.IsFocusMode || !shouldNotifyLossZone)
         {
@@ -2043,13 +2066,23 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             CalculateDailyRealizedPnl(),
             isRecovery ? null : _account.CapturedAtUtc);
         _dailyState = result.State;
-        if (result.NewFacts.Count > 0 ||
-            _timeProvider.GetUtcNow() - _lastDailyStatePersistedAtUtc >= TimeSpan.FromSeconds(1))
+        var discreteStateChanged = _persistedDailyState is null || result.State with
         {
-            await TryPersistLiveAsync(
+            FloatingPnl = _persistedDailyState.FloatingPnl,
+            HighWaterPnl = _persistedDailyState.HighWaterPnl,
+            Giveback = _persistedDailyState.Giveback,
+        } != _persistedDailyState;
+        if (result.NewFacts.Count > 0 || discreteStateChanged || _lastDailyStatePersistedAtUtc == default ||
+            (result.State != _persistedDailyState &&
+             _timeProvider.GetUtcNow() - _lastDailyStatePersistedAtUtc >= TimeSpan.FromSeconds(5)))
+        {
+            if (await TryPersistLiveAsync(
                 () => _database.UpsertTradingDayAsync(result.State, _settings, _cancellation.Token),
-                "保存今日状态");
-            _lastDailyStatePersistedAtUtc = _timeProvider.GetUtcNow();
+                "保存今日状态"))
+            {
+                _persistedDailyState = result.State;
+                _lastDailyStatePersistedAtUtc = _timeProvider.GetUtcNow();
+            }
         }
         await UpdateDailyUiAsync(result.State);
         await UpdateTodayBehaviorUiAsync();
@@ -2070,7 +2103,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
                     };
                     await AddTimelineAsync(kind, fact.Summary);
                 }
-                await ShowAlertAsync(alert, alert.Priority >= AlertPriority.Important ? PetSignal.Risk : PetSignal.Holding);
+                await ShowAlertAsync(alert, alert.Facts.All(fact => fact.Kind == RuleFactKind.DailyTarget)
+                    ? PetSignal.DailyTargetReached : PetSignal.Risk);
             }
         }
     }
@@ -2115,6 +2149,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _activeFloatingLossStages,
             _floatingLossEpisodePeakPercentage);
 
+        if (evaluation.EpisodePeakLossPercentage == 0m && _floatingLossEpisodePeakPercentage > 0m)
+            ResetFloatingLossEpisode();
         _floatingLossEpisodePeakPercentage = evaluation.EpisodePeakLossPercentage;
 
         _activeFloatingLossStages.Clear();
@@ -2124,7 +2160,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         }
 
         await OnUiAsync(() => _viewModel.CurrentFloatingLossPercentage = evaluation.LossPercentage);
-        if (suppressNotification || evaluation.NewTriggers.Count == 0)
+        if (suppressNotification || _floatingLossAlertsMuted || evaluation.NewTriggers.Count == 0)
         {
             return;
         }
@@ -5470,6 +5506,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         }
 
         var currentByPosition = current.ToDictionary(item => item.PositionId);
+        var pnlSamples = new List<PositionPnlSample>();
         foreach (var position in current)
         {
             var pnl = position.Profit + position.Swap;
@@ -5528,10 +5565,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
                     position.StopLoss == 0m ? null : position.StopLoss,
                     position.TakeProfit == 0m ? null : position.TakeProfit,
                     gap, PositionPnlAlgorithmVersion);
-                await TryPersistLiveAsync(
-                    () => _database.AddPositionPnlSampleAsync(sample, _cancellation.Token),
-                    "保存持仓盈亏曲线采样");
-                _pnlSamplePersistedAt[position.PositionId] = capturedAtUtc;
+                pnlSamples.Add(sample);
             }
             if (!_excursionPersistedAt.TryGetValue(position.PositionId, out var lastPersisted) ||
                 capturedAtUtc - lastPersisted >= TimeSpan.FromSeconds(5))
@@ -5541,6 +5575,14 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
                     "保存持仓波动采样");
                 _excursionPersistedAt[position.PositionId] = capturedAtUtc;
             }
+        }
+
+        if (pnlSamples.Count > 0 && await TryPersistLiveAsync(
+                () => _database.AddPositionPnlSamplesAsync(pnlSamples, _cancellation.Token),
+                "保存持仓盈亏曲线采样"))
+        {
+            foreach (var sample in pnlSamples)
+                _pnlSamplePersistedAt[sample.TradeKey.PositionId] = capturedAtUtc;
         }
 
         foreach (var previousPosition in previous)
@@ -5690,15 +5732,20 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         bool deduplicateInMemory = true)
     {
         var deliveryAccountKey = _account?.Scope.AccountKey ?? "session";
+        var floatingLossThreshold = FloatingLossThreshold(alert.Id);
+        if (IsFloatingLossAlert(alert.Id) &&
+            (_floatingLossAlertsMuted || floatingLossThreshold is null ||
+             floatingLossThreshold < _floatingLossNotifiedThreshold ||
+             floatingLossThreshold <= _floatingLossAcknowledgedThreshold)) return false;
+        var tradeIdentity = AlertTradeIdentity.TryExtract(alert.Id);
+        var isolationKey = tradeIdentity is null ? null : $"{deliveryAccountKey}|{tradeIdentity}";
+        if (isolationKey is not null && _mutedTradeAlerts.Contains(isolationKey)) return false;
         if (_petState.Current.ActiveAlertPriority is not null && _activeAlertId != alert.Id &&
             _activeAlertPriority >= alert.Priority)
         {
             _deferredAlerts[alert.Id] = CaptureAlert(alert, signal, lossZone, currentPrice, persistDelivery, deduplicateInMemory);
             return false;
         }
-        var tradeIdentity = AlertTradeIdentity.TryExtract(alert.Id);
-        var isolationKey = tradeIdentity is null ? null : $"{deliveryAccountKey}|{tradeIdentity}";
-        if (isolationKey is not null && _mutedTradeAlerts.Contains(isolationKey)) return false;
         var alertDate = ResolveServerDate(alert.OccurredAtUtc);
         if (!_alertDeliveryGate.CanAttempt(
                 deliveryAccountKey,
@@ -5744,6 +5791,10 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             return false;
         }
 
+        CancelPendingAlerts(pending => pending.Alert.Id == alert.Id ||
+            (floatingLossThreshold is { } threshold && FloatingLossThreshold(pending.Alert.Id) <= threshold));
+        if (floatingLossThreshold is { } deliveredThreshold)
+            _floatingLossNotifiedThreshold = Math.Max(_floatingLossNotifiedThreshold, deliveredThreshold);
         var version = Interlocked.Increment(ref _alertVersion);
         _activeAlertId = alert.Id;
         _activeAlertPriority = alert.Priority;
@@ -5774,7 +5825,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.SetBubbleLossZone(lossZone, currentPrice, zoneAttempts);
             _viewModel.IsBubbleVisible = true;
             _viewModel.IsAlertActionVisible = true;
-            _viewModel.CanMuteCurrentAlert = tradeIdentity is not null;
+            _viewModel.CanMuteCurrentAlert = tradeIdentity is not null || floatingLossThreshold is not null;
+            _viewModel.MuteCurrentAlertText = floatingLossThreshold is not null ? "本轮静音" : "本笔静音";
             _viewModel.RiskText = bubbleHeadline;
             _viewModel.PetActivity = _petState.Current.Activity;
         });
@@ -5782,13 +5834,26 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         return true;
     }
 
-    private void AcknowledgeAlert() => DismissActiveAlert();
+    private void AcknowledgeAlert()
+    {
+        if (_activeAlertId is { } id)
+        {
+            var threshold = FloatingLossThreshold(id);
+            if (threshold is { } acknowledged)
+                _floatingLossAcknowledgedThreshold = Math.Max(_floatingLossAcknowledgedThreshold, acknowledged);
+            CancelPendingAlerts(pending => pending.Alert.Id == id ||
+                (threshold is { } value && FloatingLossThreshold(pending.Alert.Id) <= value));
+        }
+        DismissActiveAlert();
+    }
 
     private void SnoozeAlert()
     {
         var context = _activeAlertContext;
         DismissActiveAlert();
         if (context is null) return;
+        var key = AlertDeliveryIdentity.Create(context.AccountKey ?? "session", context.Date, context.Alert.Id);
+        _snoozedAlerts[key] = context;
         _snoozedAlertTask = Task.Run(async () =>
         {
             try
@@ -5796,7 +5861,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
                 await _scheduler.DelayAsync(TimeSpan.FromMinutes(5), _cancellation.Token);
                 await WithStateGateAsync(async () =>
                 {
-                    if (IsAlertRelevant(context) && RefreshPendingAlert(context) is { } currentAlert)
+                    if (((ICollection<KeyValuePair<string, PendingAlert>>)_snoozedAlerts).Remove(new(key, context)) &&
+                        IsAlertRelevant(context) && RefreshPendingAlert(context) is { } currentAlert)
                         await ShowAlertAsync(currentAlert, context.Signal, context.Zone, context.Price,
                             persistDelivery: false, deduplicateInMemory: false);
                 });
@@ -5810,14 +5876,38 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
     {
         if (_activeAlertId is not null)
         {
+            if (IsFloatingLossAlert(_activeAlertId))
+            {
+                _floatingLossAlertsMuted = true;
+                CancelPendingAlerts(pending => IsFloatingLossAlert(pending.Alert.Id));
+            }
             var tradeIdentity = AlertTradeIdentity.TryExtract(_activeAlertId);
             if (tradeIdentity is not null)
             {
                 var account = _account?.Scope.AccountKey ?? "session";
                 _mutedTradeAlerts.Add($"{account}|{tradeIdentity}");
+                CancelPendingAlerts(pending => pending.AccountKey == account &&
+                    AlertTradeIdentity.TryExtract(pending.Alert.Id) == tradeIdentity);
             }
         }
         DismissActiveAlert();
+    }
+
+    private async Task ShowOpeningFeedbackAsync(PositionSnapshot position, DateTimeOffset observedAtUtc)
+    {
+        if (_viewModel.IsFocusMode || _petState.Current.ActiveAlertPriority is not null) return;
+        _petState = _petBehavior.ApplySignal(_petState, PetSignal.TradeOpened, observedAtUtc);
+        await ShowSpeechAsync("开仓了。",
+            $"{position.Symbol}\n{FormatSide(position.Side)} {position.Volume:0.##} 手\n入场价 {position.EntryPrice:0.#####}",
+            TimeSpan.FromSeconds(6));
+    }
+
+    private void SynchronizePetTradeContext()
+    {
+        var context = !_workerConnected || !_hasInitialSnapshot
+            ? TradeContextState.Disconnected
+            : _positions.Count > 0 ? TradeContextState.Holding : TradeContextState.Flat;
+        _petState = _petBehavior.SynchronizeTradeContext(_petState, context, _timeProvider.GetUtcNow());
     }
 
     private void DismissActiveAlert()
@@ -5825,8 +5915,9 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         Interlocked.Increment(ref _alertVersion);
         _activeAlertId = null;
         _activeAlertContext = null;
+        SynchronizePetTradeContext();
         _petState = _petBehavior.CompleteInterruption(_petState, _timeProvider.GetUtcNow());
-        _ = OnUiAsync(() => { _viewModel.IsBubbleVisible = false; _viewModel.IsAlertActionVisible = false; _viewModel.CanMuteCurrentAlert = false; _viewModel.SetBubbleLossZone(null); });
+        _ = OnUiAsync(() => { _viewModel.IsBubbleVisible = false; _viewModel.IsAlertActionVisible = false; _viewModel.CanMuteCurrentAlert = false; _viewModel.SetBubbleLossZone(null); _viewModel.PetActivity = _petState.Current.Activity; });
     }
 
     private async Task ShowSpeechAsync(
@@ -5844,6 +5935,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
 
         var version = Interlocked.Increment(ref _alertVersion);
         _activeAlertId = null;
+        _activeAlertContext = null;
         var zoneAttempts = lossZone is null
             ? null
             : _lossZoneAttempts.Where(attempt => attempt.ZoneId == lossZone.Id).ToArray();
@@ -5865,20 +5957,22 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         try
         {
             await _scheduler.DelayAsync(delay, _cancellation.Token);
-            if (version != Interlocked.Read(ref _alertVersion))
+            await WithStateGateAsync(async () =>
             {
-                return;
-            }
-            _petState = _petBehavior.CompleteInterruption(_petState, _timeProvider.GetUtcNow());
-            _activeAlertId = null;
-            await OnUiAsync(() =>
-            {
-                _viewModel.IsBubbleVisible = false;
-                _viewModel.IsAlertActionVisible = false;
-                _viewModel.CanMuteCurrentAlert = false;
-                _viewModel.SetBubbleLossZone(null);
-                _viewModel.RiskText = _workerConnected ? FormatRiskText(_dailyState) : "交易终端已断开";
-                _viewModel.PetActivity = _petState.Current.Activity;
+                if (version != Interlocked.Read(ref _alertVersion)) return;
+                SynchronizePetTradeContext();
+                _petState = _petBehavior.CompleteInterruption(_petState, _timeProvider.GetUtcNow());
+                _activeAlertId = null;
+                _activeAlertContext = null;
+                await OnUiAsync(() =>
+                {
+                    _viewModel.IsBubbleVisible = false;
+                    _viewModel.IsAlertActionVisible = false;
+                    _viewModel.CanMuteCurrentAlert = false;
+                    _viewModel.SetBubbleLossZone(null);
+                    _viewModel.RiskText = _workerConnected ? FormatRiskText(_dailyState) : "交易终端已断开";
+                    _viewModel.PetActivity = _petState.Current.Activity;
+                });
             });
         }
         catch (OperationCanceledException)

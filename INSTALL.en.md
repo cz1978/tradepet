@@ -2,11 +2,11 @@
 
 English | [简体中文](INSTALL.md)
 
-For **1.1.0 / Windows 10 or 11 x64**. Supports MT5 and MT4, including archived MT4 orders, evidence-based partial-close grouping and actual-quote replay. TradePet does not place, close or modify orders.
+For **1.1.1 / Windows 10 or 11 x64**. Supports MT5 and MT4, including archived MT4 orders, evidence-based partial-close grouping and actual-quote replay. TradePet does not place, close or modify orders.
 
-`1.1.0` adds entry screenshots, optional pet interactions and sounds, interactive multi-timeframe replay, and sampled holding P/L analysis. It also includes offline account archives, portfolio risk checks, plan execution evidence, validated automatic backups and an updated SQLite engine. Windows packages bundle .NET, Python, both read-only bridges and bilingual documentation.
+`1.1.1` fixes floating-loss alert muting and repeated reminders, corrects pet movement and trading-state reactions, and reduces repeated database writes, position-history queries and MT5 chart scans. Windows packages bundle .NET, Python, both read-only bridges and bilingual documentation.
 
-`rc.5` and earlier require manual Python setup; the complete `1.1.0` portable package is recommended.
+`rc.5` and earlier require manual Python setup; the complete `1.1.1` portable package is recommended.
 
 ## Illustrated quick setup
 
@@ -18,9 +18,9 @@ For **1.1.0 / Windows 10 or 11 x64**. Supports MT5 and MT4, including archived M
 
 ## Download and launch
 
-1. Open [GitHub Releases](https://github.com/cz1978/tradepet/releases/tag/v1.1.0).
-2. Download `TradePet-1.1.0-win-x64.zip` under Assets. Source code archives are for development, not runnable installers.
-3. Extract the **entire ZIP**, for example to `D:\Apps\TradePet-1.1.0`.
+1. Open [GitHub Releases](https://github.com/cz1978/tradepet/releases/tag/v1.1.1).
+2. Download `TradePet-1.1.1-win-x64.zip` under Assets. Source code archives are for development, not runnable installers.
+3. Extract the **entire ZIP**, for example to `D:\Apps\TradePet-1.1.1`.
 4. Run `TradePet.exe` and follow the four-step wizard. Do not run inside the ZIP or copy only the EXE.
 
 Use `TradePet.exe --review` to open Review analysis directly. Exit any older running instance from its tray menu first.
@@ -30,7 +30,7 @@ Use `TradePet.exe --review` to open Review analysis directly. Exit any older run
 Compare the ZIP's hash with the release's `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\TradePet-1.1.0-win-x64.zip -Algorithm SHA256
+Get-FileHash .\TradePet-1.1.1-win-x64.zip -Algorithm SHA256
 ```
 
 This checks file consistency, not a digital signature. The package is currently unsigned. Verify source/hash when Windows prompts; do not disable system protection.
@@ -42,7 +42,7 @@ TradePet's bundled `LICENSE` is MIT: personal/commercial use, modification and d
 ### 1. Prepare terminal and Python
 
 - Install/start MetaTrader 5 and log in to the account to monitor.
-- `1.1.0` bundles **64-bit Python 3.13** and dependencies. `rc.5` and older require a separate 64-bit Python 3.13.
+- `1.1.1` bundles **64-bit Python 3.13** and dependencies. `rc.5` and older require a separate 64-bit Python 3.13.
 - Select MT5 and its `terminal64.exe` in the wizard; use Browse terminal if not detected.
 
 Connect one terminal at a time. Complete reviews require an MT5 hedging account; netting/exchange accounts provide position and account-risk monitoring.
@@ -173,6 +173,10 @@ python -m unittest discover -s python -p "test_*.py" -v
 ```
 
 Use installed Python 3.13 for collector tests.
+
+### Upgrading to 1.1.1
+
+When upgrading an existing MT5 connection, exit TradePet, extract the complete package and restart TradePet. After the updated bridge is installed, remove and reattach **only TradePetBridge on its existing chart**, preserving its input settings (especially loss-zone visibility). Copying the EX5 file alone does not confirm that the running EA has reloaded. Verify `MT5 Bridge running version: 1.2.1` in the TradePet log. Do not remove another EA or restart MT5 for this step.
 
 ### 1.1.0 features and local updates
 

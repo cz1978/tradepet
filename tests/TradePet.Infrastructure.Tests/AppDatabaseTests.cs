@@ -30,6 +30,42 @@ public sealed class AppDatabaseTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PnlSampleBatch_PreservesEveryPositionAndAccountAndIsIdempotent()
+    {
+        var at = DateTimeOffset.UtcNow;
+        PositionPnlSample Sample(string account, long id) => new(new(account, id), at,
+            0m, -id, -id, 0.1m, null, null, 0, "v1");
+        PositionPnlSample[] samples = [Sample("Broker|1", 1), Sample("Broker|1", 2), Sample("Broker|2", 1)];
+        await _database.AddPositionPnlSamplesAsync(samples);
+        await _database.AddPositionPnlSamplesAsync(samples);
+        await using var connection = new SqliteConnection($"Data Source={Path.Combine(_testDirectory, "test.db")}");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM position_pnl_samples;";
+        Assert.Equal(3L, await command.ExecuteScalarAsync());
+        command.CommandText = "SELECT COUNT(*) FROM position_pnl_samples WHERE account_key='Broker|1';";
+        Assert.Equal(2L, await command.ExecuteScalarAsync());
+    }
+
+    [Fact]
+    public async Task PnlSampleBatch_RollsBackWholeBatchWhenOneInsertFails()
+    {
+        await using var connection = new SqliteConnection($"Data Source={Path.Combine(_testDirectory, "test.db")}");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_second_sample BEFORE INSERT ON position_pnl_samples
+            WHEN NEW.position_id=2 BEGIN SELECT RAISE(ABORT, 'test failure'); END;
+            """;
+        await command.ExecuteNonQueryAsync();
+        var at = DateTimeOffset.UtcNow;
+        PositionPnlSample Sample(long id) => new(new("Broker|1", id), at, 0m, -id, -id, 0.1m, null, null, 0, "v1");
+        await Assert.ThrowsAsync<SqliteException>(() => _database.AddPositionPnlSamplesAsync([Sample(1), Sample(2)]));
+        command.CommandText = "SELECT COUNT(*) FROM position_pnl_samples;";
+        Assert.Equal(0L, await command.ExecuteScalarAsync());
+    }
+
+    [Fact]
     public async Task SavedReviews_AreReadableAfterReopenAndIncludeOldTradesOnlyForTheirAccount()
     {
         var at = new DateTimeOffset(2026, 1, 5, 1, 0, 0, TimeSpan.Zero);

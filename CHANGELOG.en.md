@@ -2,6 +2,18 @@
 
 English | [简体中文](CHANGELOG.md)
 
+## 1.1.1 — 2026-10-25
+
+- Floating-loss alerts support **Mute this episode**. Acknowledgement, snooze and mute clear obsolete queued reminders; later loss episodes are handled separately.
+- Pet movement alternates left and right. Opening, holding, closing, disconnection and daily-target reactions follow the current position state without interrupting active risk alerts.
+- Skip unchanged position/day writes, checkpoint market-driven snapshots every five seconds and batch each P/L sampling cycle in one transaction. P/L sampling remains approximately once per second.
+- Cache unchanged open-position history for up to 30 seconds while retaining incremental execution polling; invalidate the cache on position/session changes and retry empty results promptly.
+- MT5 Bridge **1.2.1** coalesces host-chart edits and uses a five-second minimum fallback scan. Logs identify the running bridge version; the pet movement timer stops while idle, hidden or locked.
+
+When upgrading an existing MT5 connection, exit TradePet, extract the complete package and restart TradePet. After the updated bridge is installed, remove and reattach **only TradePetBridge on its existing chart**, preserving its input settings (especially loss-zone visibility). Copying the EX5 file alone does not confirm that the running EA has reloaded. Verify `MT5 Bridge running version: 1.2.1` in the TradePet log. Do not remove another EA or restart MT5 for this step.
+
+Validation: 537 .NET tests excluding desktop UI tests and 30 Python tests passed, covering alert deduplication/muting, trading-state reactions, position-history caching and sample transactions.
+
 ## 1.1.0 — 2026-10-22
 
 - Paste or import entry screenshots and review them with the trade. Reason prompts remain optional and default off.

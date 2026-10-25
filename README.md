@@ -6,13 +6,21 @@
 
 > Trade alongside you, never on your behalf.
 
-**Current version: 1.1.0 (stable)** · [Download Windows portable release](https://github.com/cz1978/tradepet/releases/tag/v1.1.0) · [Installation and upgrades](INSTALL.en.md) · [Changelog](CHANGELOG.en.md) · [MIT License](LICENSE)
+**Current version: 1.1.1 (stable)** · [Download Windows portable release](https://github.com/cz1978/tradepet/releases/tag/v1.1.1) · [Installation and upgrades](INSTALL.en.md) · [Changelog](CHANGELOG.en.md) · [MIT License](LICENSE)
 
-`1.1.0` adds entry screenshots, optional pet interactions and sounds, interactive multi-timeframe replay, and sampled holding P/L analysis. It also includes offline account archives, portfolio risk checks, plan execution evidence, validated automatic backups and an updated SQLite engine. Windows packages bundle .NET, Python, both read-only bridges and bilingual documentation.
+`1.1.1` fixes floating-loss alert muting and repeated reminders, corrects pet movement and trading-state reactions, and reduces repeated database writes, position-history queries and MT5 chart scans. Windows packages bundle .NET, Python, both read-only bridges and bilingual documentation.
 
 TradePet is a local Windows trading desktop pet. It connects to MT5 or MT4 in read-only mode and brings positions, risk, quick notes, reviews, macroeconomic events and daily reports into a desktop assistant.
 
 It does not place, close or modify orders. It focuses on easily overlooked questions: did you follow your plan, repeatedly lose in the same zone, give back profits, and what did you do well today?
+
+### 1.1.1 updates
+
+- Floating-loss alerts support **Mute this episode**. Acknowledgement, snooze and mute clear obsolete queued reminders; later loss episodes are handled separately.
+- Pet movement alternates left and right. Opening, holding, closing, disconnection and daily-target reactions follow the current position state without interrupting active risk alerts.
+- Skip unchanged position/day writes, checkpoint market-driven snapshots every five seconds and batch each P/L sampling cycle in one transaction. P/L sampling remains approximately once per second.
+- Cache unchanged open-position history for up to 30 seconds while retaining incremental execution polling; invalidate the cache on position/session changes and retry empty results promptly.
+- MT5 Bridge **1.2.1** coalesces host-chart edits and uses a five-second minimum fallback scan. Logs identify the running bridge version; the pet movement timer stops while idle, hidden or locked.
 
 ### 1.1.0 updates
 
@@ -98,11 +106,11 @@ Default archive:
 
 The [illustrated guide](docs/images/tradepet-rc6-install-guide.png) shows extraction, bridge installation and chart attachment. Its screenshots use Chinese; [English instructions](INSTALL.en.md) describe the same actions. Python is bundled; the bridge still needs installation and manual chart attachment.
 
-Download **`TradePet-1.1.0-win-x64.zip`**, extract the entire ZIP and run `TradePet.exe`. GitHub **Source code** archives are not application installers. Do not move the EXE alone.
+Download **`TradePet-1.1.1-win-x64.zip`**, extract the entire ZIP and run `TradePet.exe`. GitHub **Source code** archives are not application installers. Do not move the EXE alone.
 
 The package includes .NET 8, 64-bit Python 3.13, MetaTrader5/NumPy, read-only MT4/MT5 plugins and documentation. No separate Python or dependency download is needed. `rc.5` and earlier did not bundle Python; upgrading is recommended. MT4 needs no Python. See [installation, upgrades, checksums and troubleshooting](INSTALL.en.md).
 
-#### Platform support (1.1.0)
+#### Platform support (1.1.1)
 
 | Feature | MT5 | MT4 |
 | --- | --- | --- |
@@ -188,13 +196,21 @@ An evolving personal tool, primarily verified on Windows x64, WeTrade MT5 and he
 
 > 陪你交易，不替你交易。
 
-**当前版本：1.1.0（正式版）** · [下载 Windows 便携版](https://github.com/cz1978/tradepet/releases/tag/v1.1.0) · [安装与升级说明](INSTALL.md) · [更新日志](CHANGELOG.md) · [MIT 许可证](LICENSE)
+**当前版本：1.1.1（正式版）** · [下载 Windows 便携版](https://github.com/cz1978/tradepet/releases/tag/v1.1.1) · [安装与升级说明](INSTALL.md) · [更新日志](CHANGELOG.md) · [MIT 许可证](LICENSE)
 
-`1.1.0` 新增入场截图、可独立关闭的桌宠互动与声音、多周期交互回放和持仓盈亏过程分析，同时包含离线账户档案、组合风险检查、计划执行证据、自动校验备份及 SQLite 引擎更新。Windows 完整包内置 .NET、Python、MT4/MT5 只读插件和中英说明。
+`1.1.1` 修复浮亏提醒无法静音与反复弹出、宠物单向移动及交易状态动作不一致，并减少数据库重复写入、持仓历史查询和 MT5 图表扫描。Windows 完整包内置 .NET、Python、MT4/MT5 只读插件和中英说明。
 
 TradePet 是一款面向 Windows 的本地交易桌宠。它以只读方式连接 MT5 或 MT4，把持仓、风险、快速记录、复盘、宏观事件和每日报告收进桌面助手里。
 
 TradePet 不下单、不平仓、不改单。它关心的是交易者最容易忽略的事：是否按计划执行、是否重复在同一区域亏损、盈利是否正在回吐，以及今天到底做对了什么。
+
+### 1.1.1 更新
+
+- 浮亏提醒支持**本轮静音**；确认、延后及静音会清理已过时的排队提醒，新一轮浮亏独立处理。
+- 宠物恢复左右交替移动；开仓、持仓、平仓、断线及日目标动作与当前持仓状态一致，活动中的风险提醒不会被普通动作打断。
+- 跳过未变化的持仓和日状态写入，行情驱动快照每五秒保存一次；每轮盈亏采样合并为一个事务，保留约每秒一次的采样。
+- 未变化的持仓历史最多缓存 30 秒，同时保留增量成交轮询；持仓或会话变化时失效，空结果会及时重试。
+- MT5 Bridge **1.2.1** 合并宿主图表编辑事件，兜底扫描最短间隔调整为五秒；日志记录实际运行版本，宠物空闲、隐藏或锁定时停止移动定时器。
 
 ### 1.1.0 更新
 
@@ -280,11 +296,11 @@ TradePet 会把完整亏损交易投影为可追溯的价格区域，记录进�
 
 **[查看图文安装教程（含 Bridge 安装与挂图）](docs/images/tradepet-rc6-install-guide.png)**。Python 已内置，Bridge 仍需点击安装，再手动拖到交易终端的图表上运行。
 
-普通用户请下载发布页中的 **`TradePet-1.1.0-win-x64.zip`**，完整解压后运行 `TradePet.exe`。不要下载 GitHub 自动生成的 `Source code` 源码包作为安装包，也不要单独移动 EXE。
+普通用户请下载发布页中的 **`TradePet-1.1.1-win-x64.zip`**，完整解压后运行 `TradePet.exe`。不要下载 GitHub 自动生成的 `Source code` 源码包作为安装包，也不要单独移动 EXE。
 
-`1.1.0` 便携包已包含 .NET 8、64 位 Python 3.13、MetaTrader5/NumPy 依赖、MT4/MT5 只读插件和安装文档，无需另装 Python 或联网下载依赖。旧版 `rc.5` 及更早版本未包含 Python，建议升级；MT4 无需 Python。首次配置、升级保留数据、校验安装包和排障步骤见 [INSTALL.md](INSTALL.md)。
+`1.1.1` 便携包已包含 .NET 8、64 位 Python 3.13、MetaTrader5/NumPy 依赖、MT4/MT5 只读插件和安装文档，无需另装 Python 或联网下载依赖。旧版 `rc.5` 及更早版本未包含 Python，建议升级；MT4 无需 Python。首次配置、升级保留数据、校验安装包和排障步骤见 [INSTALL.md](INSTALL.md)。
 
-#### 平台支持范围（1.1.0）
+#### 平台支持范围（1.1.1）
 
 | 功能 | MT5 | MT4 |
 | --- | --- | --- |

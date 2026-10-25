@@ -53,6 +53,8 @@ public partial class PetWindow : Window
         ShowInTaskbar = true;
 #endif
         _viewModel = viewModel;
+        _movementTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _movementTimer.Tick += (_, _) => MoveWithActivity();
         DataContext = viewModel;
         QuickCardPopup.DataContext = viewModel;
         QuickCardPopup.PlacementTarget = PetSprite;
@@ -79,10 +81,6 @@ public partial class PetWindow : Window
             PlaceAtSafeDefault();
         };
 
-        _movementTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-        _movementTimer.Tick += (_, _) => MoveWithActivity();
-        _movementTimer.Start();
-
         _fullScreenTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _fullScreenTimer.Tick += (_, _) => CheckFullScreen();
         _fullScreenTimer.Start();
@@ -108,6 +106,7 @@ public partial class PetWindow : Window
         };
         IsVisibleChanged += (_, _) =>
         {
+            UpdateMovementTimer();
             if (!IsVisible)
             {
                 StopCompanionReaction();
@@ -309,7 +308,7 @@ public partial class PetWindow : Window
                 ResizeForScale();
                 _homeLeft = Left;
                 PetSprite.SetAnimationPaused(false);
-                _movementTimer.Start();
+                UpdateMovementTimer();
                 UpdateSpeechBubble();
             }
         }
@@ -418,6 +417,9 @@ public partial class PetWindow : Window
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MainViewModel.PetActivity) or nameof(MainViewModel.PetIdleAnimationsEnabled)
+            or nameof(MainViewModel.IsFocusMode) or nameof(MainViewModel.IsPositionLocked))
+            UpdateMovementTimer();
         HandleCompanionPropertyChanged(e.PropertyName);
         if (e.PropertyName == nameof(MainViewModel.FocusModeMenuText))
             _quietModeMenuItem.Text = TradePet.Core.Localization.UiText.Translate(_viewModel.FocusModeMenuText);
@@ -572,7 +574,7 @@ public partial class PetWindow : Window
         var own = new WindowInteropHelper(this).Handle;
         GetWindowThreadProcessId(foreground, out var processId);
         var full = foreground != IntPtr.Zero && foreground != own &&
-                   processId != (uint)Process.GetCurrentProcess().Id &&
+                   processId != (uint)Environment.ProcessId &&
                    GetWindowRect(foreground, out var rect) &&
                    Forms.Screen.FromHandle(foreground).Bounds is var bounds &&
                    rect.Left <= bounds.Left && rect.Top <= bounds.Top && rect.Right >= bounds.Right && rect.Bottom >= bounds.Bottom;
@@ -580,6 +582,16 @@ public partial class PetWindow : Window
         _fullscreenActive = full;
         if (full) StopCompanionReaction();
         FullscreenSuppressionChanged?.Invoke(full);
+    }
+
+    private void UpdateMovementTimer()
+    {
+        var walking = _viewModel.PetActivity is PetActivity.RunningLeft or PetActivity.RunningRight;
+        if (walking && IsVisible && !_trayResourcesDisposed && !_isDragging &&
+            _viewModel.PetIdleAnimationsEnabled && !_viewModel.IsFocusMode && !_viewModel.IsPositionLocked)
+            _movementTimer.Start();
+        else
+            _movementTimer.Stop();
     }
 
     private void MoveWithActivity()

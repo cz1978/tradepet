@@ -1287,6 +1287,13 @@
     "preserve": []
   },
   {
+    "key": "FloatingLossMuteEpisode",
+    "source": "本轮静音",
+    "english": "Mute this loss episode",
+    "template": false,
+    "preserve": []
+  },
+  {
     "key": "See09a1fbeedf3a88",
     "source": "本地备份与恢复",
     "english": "Local backup and restore",

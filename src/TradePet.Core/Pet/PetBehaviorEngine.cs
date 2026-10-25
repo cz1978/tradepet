@@ -7,11 +7,9 @@ public sealed class PetBehaviorEngine
     private static readonly PetActivity[] FlatSequence =
     [
         PetActivity.Idle,
-        PetActivity.Waiting,
         PetActivity.RunningRight,
-        PetActivity.Idle,
-        PetActivity.RunningLeft,
         PetActivity.Waiting,
+        PetActivity.RunningLeft,
     ];
 
     private static readonly PetActivity[] HoldingSequence =
@@ -27,6 +25,27 @@ public sealed class PetBehaviorEngine
             null,
             [PetActivity.Idle],
             false);
+
+    public PetBehaviorState SynchronizeTradeContext(
+        PetBehaviorState state, TradeContextState context, DateTimeOffset nowUtc)
+    {
+        if (state.Current.TradeContext == context) return state;
+        var activity = context == TradeContextState.Holding ? PetActivity.Review : PetActivity.Idle;
+        var interrupted = state.Current.ActiveAlertPriority is not null || state.ResumeActivity is not null;
+        return state with
+        {
+            Current = state.Current with
+            {
+                TradeContext = context,
+                Activity = interrupted ? state.Current.Activity : activity,
+                Mood = interrupted ? state.Current.Mood :
+                    context == TradeContextState.Holding ? PetMood.Attentive : PetMood.Calm,
+                ActivityStartedAtUtc = interrupted ? state.Current.ActivityStartedAtUtc : nowUtc,
+            },
+            ResumeActivity = interrupted ? activity : null,
+            RecentActivities = interrupted ? state.RecentActivities : AppendHistory(state.RecentActivities, activity),
+        };
+    }
 
     public PetBehaviorState ApplySignal(PetBehaviorState state, PetSignal signal, DateTimeOffset nowUtc)
     {
@@ -46,7 +65,9 @@ public sealed class PetBehaviorEngine
                 ActiveAlertPriority = null,
                 ActivityStartedAtUtc = nowUtc,
             },
-            PetSignal.TradeOpened => Interrupt(PetMood.Attentive, PetActivity.Waving, TradeContextState.Holding, AlertPriority.Normal),
+            PetSignal.TradeOpened => current.ActiveAlertPriority is not null
+                ? current
+                : ReactToOpening(),
             PetSignal.Holding => current with
             {
                 Mood = PetMood.Attentive,
@@ -62,14 +83,19 @@ public sealed class PetBehaviorEngine
                 ActiveAlertPriority = null,
                 ActivityStartedAtUtc = nowUtc,
             },
+            PetSignal.DailyTargetReached => current with
+            {
+                Mood = PetMood.Calm,
+                Activity = PetActivity.Waiting,
+                ActivityStartedAtUtc = nowUtc,
+            },
             PetSignal.ProfitClosed or PetSignal.LossClosed =>
                 current.ActiveAlertPriority is not null
-                    ? current with { TradeContext = TradeContextState.Flat }
+                    ? current
                     : current with
                     {
-                        Mood = PetMood.Calm,
+                        Mood = current.TradeContext == TradeContextState.Holding ? PetMood.Attentive : PetMood.Calm,
                         Activity = PetActivity.Waiting,
-                        TradeContext = TradeContextState.Flat,
                         ActivityStartedAtUtc = nowUtc,
                     },
             PetSignal.Risk => Interrupt(PetMood.Concerned, PetActivity.Failed, current.TradeContext, AlertPriority.Critical),
@@ -88,13 +114,24 @@ public sealed class PetBehaviorEngine
             resume ??= current.Activity;
             return new PetState(mood, activity, context, priority, nowUtc);
         }
+
+        PetState ReactToOpening()
+        {
+            resume ??= current.Activity;
+            return current with
+            {
+                Mood = PetMood.Attentive,
+                Activity = PetActivity.Waving,
+                ActivityStartedAtUtc = nowUtc,
+            };
+        }
     }
 
     public PetBehaviorState CompleteInterruption(PetBehaviorState state, DateTimeOffset nowUtc)
     {
         var nextActivity = state.Current.TradeContext == TradeContextState.Holding
             ? PetActivity.Review
-            : state.ResumeActivity ?? PetActivity.Idle;
+            : state.ResumeActivity is { } resume && FlatSequence.Contains(resume) ? resume : PetActivity.Idle;
         var nextMood = state.Current.TradeContext == TradeContextState.Holding ? PetMood.Attentive : PetMood.Calm;
         return state with
         {
@@ -112,6 +149,7 @@ public sealed class PetBehaviorEngine
 
     public PetBehaviorState Advance(PetBehaviorState state, DateTimeOffset nowUtc)
     {
+        if (state.Current.ActiveAlertPriority is not null) return state;
         var sequence = state.Current.TradeContext == TradeContextState.Holding ? HoldingSequence : FlatSequence;
         var currentIndex = Array.IndexOf(sequence, state.Current.Activity);
         var next = sequence[(currentIndex + 1 + sequence.Length) % sequence.Length];
