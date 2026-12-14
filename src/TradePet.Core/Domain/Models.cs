@@ -199,8 +199,13 @@ public sealed record DailyPlanSettings(
     GivebackMode GivebackMode,
     decimal GivebackValue,
     decimal? DailyTargetPercentage = null,
-    decimal? DailyTargetBaseBalance = null)
+    decimal? DailyTargetBaseBalance = null,
+    decimal? GivebackStartAmount = null,
+    decimal? GivebackSecondValue = null,
+    decimal? GivebackThirdValue = null)
 {
+    public decimal? GivebackStart => GivebackStartAmount is > 0m ? GivebackStartAmount : ResolvedDailyTarget;
+
     public decimal? ResolvedDailyTarget => DailyTargetPercentage is > 0m
         ? DailyTargetBaseBalance is > 0m ? DailyTargetBaseBalance * DailyTargetPercentage / 100m : null
         : DailyTarget;
@@ -291,7 +296,8 @@ public sealed record DailyState(
     DateTimeOffset? TargetReachedAtUtc = null,
     string TargetRuleVersion = "",
     decimal? TargetAmountAtReach = null,
-    int ConsecutiveLossThresholdAtObservation = 0);
+    int ConsecutiveLossThresholdAtObservation = 0,
+    decimal GivebackNotifiedLevel = 0m);
 
 public sealed record TimelineEvent(
     string Id,
@@ -324,7 +330,8 @@ public sealed record RuleFact(
     AlertPriority Priority,
     int DisplayOrder,
     string Summary,
-    string Detail);
+    string Detail,
+    decimal? GivebackLevel = null);
 
 public sealed record CombinedAlert(
     string Id,
@@ -332,6 +339,10 @@ public sealed record CombinedAlert(
     string Headline,
     IReadOnlyList<RuleFact> Facts,
     DateTimeOffset OccurredAtUtc);
+
+public enum AlertResponse { Acknowledged, Snoozed, Muted }
+
+public sealed record AlertDelivery(DateTimeOffset DeliveredAtUtc, CombinedAlert Alert, AlertResponse? Response);
 
 public sealed record DailyCalculationResult(
     DailyState State,

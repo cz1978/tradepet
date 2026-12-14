@@ -55,7 +55,7 @@ public sealed partial class TradePetRuntime
 
     private sealed record PendingAlert(CombinedAlert Alert, PetSignal Signal, LossZoneState? Zone,
         decimal? Price, bool Persist, bool Deduplicate, string? AccountKey, long Generation, DateOnly Date,
-        long FloatingLossEpisodeVersion);
+        long FloatingLossEpisodeVersion, string? DeliveryKey = null);
 
     private PendingAlert CaptureAlert(CombinedAlert alert, PetSignal signal, LossZoneState? zone,
         decimal? price, bool persist, bool deduplicate) => new(alert, signal, zone, price, persist,
@@ -127,7 +127,10 @@ public sealed partial class TradePetRuntime
             var current = _dailyCalculator.Calculate(_account.Scope.AccountKey, _serverDate, AnalyticsDailyTrades(),
                 _positions.Values.ToArray(), EffectiveAlertSettings(), null, _dailyState?.HighWaterPnl,
                 CalculateDailyRealizedPnl(), now);
-            return _alertComposer.Compose(pending.Alert.Id, current.NewFacts.Where(item => kinds.Contains(item.Kind)), now);
+            var level = pending.Alert.Facts.FirstOrDefault(item => item.Kind == RuleFactKind.ProfitGiveback)?.GivebackLevel;
+            return _alertComposer.Compose(pending.Alert.Id, current.NewFacts.Where(item =>
+                kinds.Contains(item.Kind) && (item.Kind != RuleFactKind.ProfitGiveback ||
+                    item.GivebackLevel == level && _dailyState?.GivebackNotifiedLevel == level)), now);
         }
         return pending.Alert;
     }

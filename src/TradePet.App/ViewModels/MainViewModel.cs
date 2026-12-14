@@ -40,7 +40,10 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _stopLossReminderEnabled;
     private int _stopLossReminderSeconds = 60;
     private decimal _lossZoneTolerance = 200m;
-    private decimal _givebackValue = 50m;
+    private string _givebackLevelsText = "50";
+    private string _givebackStartText = "";
+    private string _givebackDisplay = "—";
+    private bool _dailyBriefingEnabled = true;
     private bool _isPlanRecording;
     private bool _isFocusMode;
     private bool _isTopmost = true;
@@ -171,6 +174,8 @@ public sealed partial class MainViewModel : ObservableObject
         ShowEntryReasonCommand = AsyncCommand(() => ShowEntryReasonAsync?.Invoke() ?? Task.CompletedTask);
         ShowOpportunityCommand = AsyncCommand(() => ShowOpportunityAsync?.Invoke() ?? Task.CompletedTask);
         ShowWeeklyGoalCommand = AsyncCommand(() => ShowWeeklyGoalAsync?.Invoke() ?? Task.CompletedTask);
+        ShowBriefingCommand = AsyncCommand(() => ShowDayCenterAsync?.Invoke(false) ?? Task.CompletedTask);
+        ShowAlertCenterCommand = AsyncCommand(() => ShowDayCenterAsync?.Invoke(true) ?? Task.CompletedTask);
         CheckUpdatesCommand = AsyncCommand(() => CheckUpdatesAsync?.Invoke() ?? Task.CompletedTask);
         OpenReleasePageCommand = new RelayCommand(() => OpenReleasePage?.Invoke());
         ShowDailyTradingReportCommand = AsyncCommand(() => ShowDailyTradingReportAsync?.Invoke() ?? Task.CompletedTask);
@@ -202,6 +207,7 @@ public sealed partial class MainViewModel : ObservableObject
     public Func<Task>? ShowEntryReasonAsync { get; set; }
     public Func<Task>? ShowOpportunityAsync { get; set; }
     public Func<Task>? ShowWeeklyGoalAsync { get; set; }
+    public Func<bool, Task>? ShowDayCenterAsync { get; set; }
     public Func<Task>? CheckUpdatesAsync { get; set; }
     public Action? OpenReleasePage { get; set; }
     public Action? ShowMacroCalendar { get; set; }
@@ -235,6 +241,8 @@ public sealed partial class MainViewModel : ObservableObject
     public ICommand ShowEntryReasonCommand { get; }
     public ICommand ShowOpportunityCommand { get; }
     public ICommand ShowWeeklyGoalCommand { get; }
+    public ICommand ShowBriefingCommand { get; }
+    public ICommand ShowAlertCenterCommand { get; }
     public ICommand CheckUpdatesCommand { get; }
     public ICommand OpenReleasePageCommand { get; }
     public ICommand ShowDailyTradingReportCommand { get; }
@@ -347,7 +355,10 @@ public sealed partial class MainViewModel : ObservableObject
     public bool StopLossReminderEnabled { get => _stopLossReminderEnabled; set => SetProperty(ref _stopLossReminderEnabled, value); }
     public int StopLossReminderSeconds { get => _stopLossReminderSeconds; set => SetProperty(ref _stopLossReminderSeconds, Math.Max(1, value)); }
     public decimal LossZoneTolerance { get => _lossZoneTolerance; set => SetProperty(ref _lossZoneTolerance, Math.Max(1m, value)); }
-    public decimal GivebackValue { get => _givebackValue; set => SetProperty(ref _givebackValue, Math.Clamp(value, 1m, 100m)); }
+    public string GivebackLevelsText { get => _givebackLevelsText; set => SetProperty(ref _givebackLevelsText, value); }
+    public string GivebackStartText { get => _givebackStartText; set => SetProperty(ref _givebackStartText, value); }
+    public string GivebackDisplay { get => _givebackDisplay; set => SetProperty(ref _givebackDisplay, value); }
+    public bool DailyBriefingEnabled { get => _dailyBriefingEnabled; set => SetProperty(ref _dailyBriefingEnabled, value); }
     public bool IsPlanRecording { get => _isPlanRecording; set => SetProperty(ref _isPlanRecording, value); }
     public string PlanRecordingText => IsPlanRecording ? "结束记录图表标记" : "开始记录图表标记";
     public bool IsFocusMode { get => _isFocusMode; set { if (SetProperty(ref _isFocusMode, value)) RaisePropertyChanged(nameof(FocusModeMenuText)); } }

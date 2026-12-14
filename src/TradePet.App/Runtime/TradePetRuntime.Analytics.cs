@@ -43,7 +43,8 @@ public sealed partial class TradePetRuntime
     {
         EnsureAnalyticsContext();
         return _analyticsDailyDeals ??= _deals.Values
-            .Where(deal => ResolveServerDate(deal.OccurredAtUtc) == _serverDate).ToArray();
+            .Where(deal => ResolveServerDate(deal.OccurredAtUtc) == _serverDate)
+            .OrderBy(deal => deal.OccurredAtUtc).ThenBy(deal => deal.Ticket).ToArray();
     }
 
     private TradeRecord[] AnalyticsDailyTrades()

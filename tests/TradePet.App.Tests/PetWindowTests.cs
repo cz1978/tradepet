@@ -110,7 +110,9 @@ public sealed class PetWindowTests
                 window.ContextMenu.IsOpen = true;
                 window.ContextMenu.UpdateLayout();
                 var topLevelItems = window.ContextMenu.Items.OfType<MenuItem>().ToArray();
-                Assert.Equal(5, topLevelItems.Length);
+                Assert.Equal(7, topLevelItems.Length);
+                Assert.Contains(topLevelItems, item => ReferenceEquals(item.Command, viewModel.ShowBriefingCommand));
+                Assert.Contains(topLevelItems, item => ReferenceEquals(item.Command, viewModel.ShowAlertCenterCommand));
                 var quickNote = Assert.Single(topLevelItems, item => Equals(item.Header, "记一下"));
                 Assert.Equal(4, quickNote.Items.Count);
                 Assert.Contains(quickNote.Items.OfType<MenuItem>(), item => ReferenceEquals(item.Command, viewModel.ShowEntryReasonCommand));
@@ -199,7 +201,7 @@ public sealed class PetWindowTests
             {
                 var menu = (System.Windows.Forms.ContextMenuStrip)typeof(PetWindow).GetField("_trayMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(englishPet)!;
                 var trayItems = menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().ToArray();
-                Assert.Equal(6, trayItems.Length);
+                Assert.Equal(8, trayItems.Length);
                 Assert.Equal(2, trayItems.Count(item => item.HasDropDownItems));
                 Assert.All(trayItems.Concat(trayItems.SelectMany(item => item.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>())), item =>
                     Assert.DoesNotContain(item.Text ?? string.Empty, c => c is >= '\u3400' and <= '\u9fff'));

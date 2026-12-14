@@ -110,6 +110,7 @@ public partial class App : System.Windows.Application
         viewModel.OpenReleasePage = _runtime.OpenReleasePage;
         viewModel.ShowDailyTradingReportAsync = _runtime.ShowDailyTradingReportAsync;
         viewModel.ShowMacroCalendar = _runtime.ShowMacroCalendar;
+        viewModel.ShowDayCenterAsync = _runtime.ShowDayCenterAsync;
 
         _petWindow.Show();
         _miniPositionWindow.RestorePlacement();

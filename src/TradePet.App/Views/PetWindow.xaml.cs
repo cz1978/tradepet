@@ -148,6 +148,8 @@ public partial class PetWindow : Window
             _quickCardPinned = true;
             SetQuickCardVisible(true);
         }));
+        _trayMenu.Items.Add("盘前简报", null, (_, _) => Dispatcher.Invoke(() => _viewModel.ShowBriefingCommand.Execute(null)));
+        _trayMenu.Items.Add("提醒中心", null, (_, _) => Dispatcher.Invoke(() => _viewModel.ShowAlertCenterCommand.Execute(null)));
         var quickNote = new Forms.ToolStripMenuItem("记一下");
         quickNote.DropDownItems.Add("快速入场原因", null, (_, _) => Dispatcher.Invoke(() => _viewModel.ShowEntryReasonCommand.Execute(null)));
         quickNote.DropDownItems.Add("快速复盘", null, (_, _) => Dispatcher.Invoke(() => _viewModel.ShowQuickReviewCommand.Execute(null)));

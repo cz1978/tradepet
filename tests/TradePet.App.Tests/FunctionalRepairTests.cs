@@ -18,6 +18,76 @@ namespace TradePet.App.Tests;
 public sealed class FunctionalRepairTests
 {
     [Fact]
+    public async Task Briefing_UsesLastCompletedReviewAcrossWeekendAndPersistsOncePerServerDay()
+    {
+        var clock = new Clock { Now = new DateTimeOffset(2026, 12, 14, 8, 0, 0, TimeSpan.Zero) };
+        await using var fixture = await Fixture.CreateAsync(clock);
+        var key = fixture.Account.Scope.AccountKey;
+        var date = fixture.Get<ServerClock>("_serverClock").ServerDate;
+        var friday = new DailyJournal(key, date.AddDays(-3), "", "", "Summary", "", "", "Friday focus",
+            ReviewCompletionStatus.Reviewed, 0, "v1", clock.Now, clock.Now);
+        Assert.True((await fixture.Database.SaveDailyJournalAsync(friday, 0)).IsSaved);
+        await fixture.Database.SaveDailyJournalAsync(friday with { ServerDate = date.AddDays(-1),
+            Status = ReviewCompletionStatus.Draft, NextAction = "draft" }, 0);
+        await fixture.Database.SaveDailyJournalAsync(friday with { ServerDate = date, NextAction = "today" }, 0);
+        Assert.Null(await fixture.Database.LoadPreviousReviewAsync("other", date));
+        fixture.ViewModel.IsFocusMode = true;
+        await fixture.CallAsync("TryShowDailyBriefingAsync");
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+        fixture.ViewModel.IsFocusMode = false;
+        await fixture.CallAsync("TryShowDailyBriefingAsync");
+        Assert.Contains("Friday focus", fixture.ViewModel.BubbleDetails);
+        await fixture.ExpireBubbleAsync(fixture.Get<long>("_alertVersion"));
+        fixture.Set("_briefedDay", null!);
+        await fixture.CallAsync("TryShowDailyBriefingAsync");
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+    }
+
+    [Fact]
+    public async Task AlertHistory_RecordsActionsPerDeliveryAndIsolatesAccountsAndDates()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.AddPosition(103, "LOSS");
+        var key = fixture.Account.Scope.AccountKey;
+        var date = fixture.Get<ServerClock>("_serverClock").ServerDate;
+        await fixture.EvaluateFloatingLossAsync(-150m);
+        fixture.Call("SnoozeAlert");
+        await fixture.Scheduler.Scheduled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        fixture.Scheduler.FiveMinutes.TrySetResult();
+        await fixture.Get<Task>("_snoozedAlertTask").WaitAsync(TimeSpan.FromSeconds(5));
+        fixture.Call("AcknowledgeAlert");
+        var history = await fixture.Database.LoadAlertDeliveriesAsync(key, date);
+        Assert.Equal(2, history.Count);
+        Assert.Equal(AlertResponse.Acknowledged, history[0].Response);
+        Assert.Equal(AlertResponse.Snoozed, history[1].Response);
+        Assert.Empty(await fixture.Database.LoadAlertDeliveriesAsync(key, date.AddDays(1)));
+        Assert.Empty(await fixture.Database.LoadAlertDeliveriesAsync("other", date));
+        await fixture.EvaluateFloatingLossAsync(-250m);
+        fixture.Call("MuteCurrentTradeAlert");
+        Assert.Equal(AlertResponse.Muted, (await fixture.Database.LoadAlertDeliveriesAsync(key, date))[0].Response);
+    }
+
+    [Fact]
+    public async Task Giveback_SnoozedHigherLevelCannotReturnAsLowerLevel()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var date = fixture.Get<ServerClock>("_serverClock").ServerDate;
+        var key = fixture.Account.Scope.AccountKey;
+        var plan = DailyPlanSettings.BalancedDefault with { GivebackStartAmount = 100m, GivebackValue = 20m, GivebackSecondValue = 50m };
+        fixture.Set("_settings", plan);
+        var result = new TradePet.Core.Trading.DailyStateCalculator().Calculate(key, date, [], [], plan, null, 100m, 40m);
+        fixture.Set("_dailyState", result.State);
+        var alert = new CombinedAlert("daily:test", AlertPriority.Important, "Giveback", result.NewFacts, DateTimeOffset.UtcNow);
+        await fixture.CallAsync("ShowAlertAsync", alert, PetSignal.Risk, null!, null!, true, true);
+        fixture.Call("SnoozeAlert");
+        fixture.Get<Dictionary<long, PositionSnapshot>>("_positions")[42] = fixture.Position(42) with { Profit = 70m };
+        fixture.Scheduler.FiveMinutes.TrySetResult();
+        await fixture.Get<Task>("_snoozedAlertTask").WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(fixture.ViewModel.IsBubbleVisible);
+        Assert.Single(await fixture.Database.LoadAlertDeliveriesAsync(key, date));
+    }
+
+    [Fact]
     public async Task Persistence_CheckpointsMarketDataButImmediatelySavesPositionChanges()
     {
         var clock = new Clock();

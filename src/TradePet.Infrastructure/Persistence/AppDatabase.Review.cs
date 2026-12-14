@@ -9,6 +9,68 @@ namespace TradePet.Infrastructure.Persistence;
 
 public sealed partial class AppDatabase
 {
+    public async Task<DailyJournal?> LoadPreviousReviewAsync(
+        string accountKey, DateOnly date, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT payload_json FROM daily_journals
+            WHERE account_key=$account AND server_date<$date AND status='Reviewed'
+            ORDER BY server_date DESC LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$account", accountKey);
+        command.Parameters.AddWithValue("$date", Format(date));
+        return DeserializeOrNull<DailyJournal>(await command.ExecuteScalarAsync(cancellationToken) as string);
+    }
+
+    public async Task<(DailyJournal? Today, IReadOnlyList<BehaviorOccurrence> Recent)>
+        LoadBriefingAsync(string accountKey, DateOnly date, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        var today = await LoadDailyJournalsAsync(connection, accountKey, date, date, cancellationToken);
+        var recent = await LoadBehaviorsAsync(connection, accountKey, date.AddDays(-7), date.AddDays(-1), cancellationToken);
+        return (today.GetValueOrDefault(date), recent);
+    }
+
+    public async Task<IReadOnlyList<AlertDelivery>> LoadAlertDeliveriesAsync(
+        string accountKey, DateOnly date, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT delivered_at_utc, payload_json, json_extract(payload_json, '$.response')
+            FROM alert_deliveries WHERE account_key=$account AND server_date=$date
+            ORDER BY delivered_at_utc DESC, rowid DESC;
+            """;
+        command.Parameters.AddWithValue("$account", accountKey);
+        command.Parameters.AddWithValue("$date", Format(date));
+        var items = new List<AlertDelivery>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            items.Add(new AlertDelivery(ParseTimestamp(reader.GetString(0)), Deserialize<CombinedAlert>(reader.GetString(1)),
+                !reader.IsDBNull(2) && Enum.TryParse<AlertResponse>(reader.GetString(2), out var response) ? response : null));
+        }
+        return items;
+    }
+
+    public async Task RecordAlertResponseAsync(string accountKey, DateOnly date, string deliveryKey,
+        AlertResponse response, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE alert_deliveries SET payload_json=json_set(payload_json, '$.response', $response)
+            WHERE account_key=$account AND server_date=$date AND alert_key=$key;
+            """;
+        command.Parameters.AddWithValue("$account", accountKey);
+        command.Parameters.AddWithValue("$date", Format(date));
+        command.Parameters.AddWithValue("$key", deliveryKey);
+        command.Parameters.AddWithValue("$response", response.ToString());
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task<bool> TryMarkAlertDeliveredAsync(
         string accountKey,
         DateOnly serverDate,

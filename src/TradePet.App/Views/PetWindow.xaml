@@ -106,6 +106,8 @@
                 </Style>
             </ContextMenu.Resources>
             <MenuItem Header="{l:Text Key=S02b74652eeae4c95}" Click="ShowQuickCard_Click" />
+            <MenuItem Header="{l:Text Key=DayBriefing}" Command="{Binding ShowBriefingCommand}" />
+            <MenuItem Header="{l:Text Key=DayAlerts}" Command="{Binding ShowAlertCenterCommand}" />
             <MenuItem Header="{l:Text Key=PetQuickNoteMenu}">
                 <MenuItem Header="{l:Text Key=S371d943a67b5707e}" Command="{Binding ShowEntryReasonCommand}" />
                 <MenuItem Header="{l:Text Key=Sf0849eecd0bf645e}" Command="{Binding ShowQuickReviewCommand}" />

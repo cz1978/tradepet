@@ -2,6 +2,13 @@
 
 English | [简体中文](CHANGELOG.md)
 
+## 1.2.0 — 2026-12-14
+
+- **Daily briefing** shows a bubble after the first successful connection of each trading server day. Right-click the pet to see today’s plan, active goals, upcoming high-impact events and behavior warnings from the previous seven server days. Automatic briefings can be disabled in settings.
+- **Carry forward the last action.** The briefing and daily report use the most recent completed review for the same account, skipping drafts and gaps. Select the previous action from the daily review suggestions to reuse it. Existing text stays in place until you choose a suggestion.
+- **Profit giveback monitoring** shows realized, floating and total P/L, the daily peak and the amount and percentage given back. Set a starting profit and up to three percentage thresholds per account. A jump triggers only the highest level crossed. Each level fires at most once per server day.
+- **Alert center** lists deliveries and notices for the current account and server day. See which alerts were acknowledged, snoozed or muted, or filter for risk alerts with no recorded action.
+
 ## 1.1.1 — 2026-10-25
 
 - Floating-loss alerts support **Mute this episode**. Acknowledgement, snooze and mute clear obsolete queued reminders; later loss episodes are handled separately.

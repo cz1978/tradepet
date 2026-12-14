@@ -278,6 +278,7 @@
                         <StackPanel>
                             <TextBlock Text="{l:Text Key=DailyReportReviewGuide}" Foreground="#C4D0DA" TextWrapping="Wrap" />
                             <TextBlock x:Name="DailyReviewStatusText" Foreground="#65D9BE" Margin="0,8,0,0" />
+                            <TextBlock x:Name="PreviousActionText" Foreground="#C4D0DA" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
                         </StackPanel>
                     </Border>
                     <TextBlock Text="{l:Text Key=DailyReportSummaryLabel}" Style="{StaticResource MutedText}" Margin="0,0,0,6" />

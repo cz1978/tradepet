@@ -1,5 +1,271 @@
 [
   {
+    "key": "DayCenter",
+    "source": "交易日概览",
+    "english": "Trading day",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayBriefing",
+    "source": "盘前简报",
+    "english": "Daily briefing",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayAlerts",
+    "source": "提醒中心",
+    "english": "Alert center",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayBriefingEnabled",
+    "source": "每日首次连接后显示盘前简报气泡",
+    "english": "Show a briefing bubble on the first connection each day",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayGivebackStart",
+    "source": "回吐监控启动金额（账户币种，可留空）",
+    "english": "Start at profit (account currency, optional)",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayGivebackLevels",
+    "source": "回吐提醒档位（%）",
+    "english": "Giveback thresholds (%)",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayGivebackHint",
+    "source": "按账户保存。启动金额留空时沿用当日盈利目标，两者均未设置时仅显示回吐。可填 1–3 档，如 25, 50, 75。按服务器日，每档只提醒一次，跨档只提醒最高档。",
+    "english": "Saved per account. Leave the start amount blank to use the daily profit target. Without either, only the figures are shown. Enter up to three levels, e.g. 25, 50, 75. Each fires once per server day. A jump triggers only the highest level crossed.",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayGivebackInvalid",
+    "source": "启动金额请填写正数或留空。档位请按升序填写 1–3 个 1 至 100 的数，用逗号分隔。",
+    "english": "Use a positive start amount or leave it blank. Enter one to three increasing values from 1 to 100, separated by commas.",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayRefresh",
+    "source": "刷新",
+    "english": "Refresh",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayNoAction",
+    "source": "只看未记录操作的风险提醒",
+    "english": "Only risk alerts with no recorded action",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayAck",
+    "source": "已确认",
+    "english": "Acknowledged",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DaySnoozed",
+    "source": "已延后",
+    "english": "Snoozed",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayMuted",
+    "source": "已静音",
+    "english": "Muted",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayInfo",
+    "source": "通知",
+    "english": "Notice",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayDelivered",
+    "source": "已送达",
+    "english": "Delivered",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayEmptyAlerts",
+    "source": "暂无匹配的提醒",
+    "english": "No matching alerts",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayWaiting",
+    "source": "等待账户连接、服务器时间和本地数据就绪",
+    "english": "Waiting for the account, server time and local data",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayServerTime",
+    "source": "交易服务器时间",
+    "english": "Trading server time",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayReadError",
+    "source": "读取失败，请稍后重试。",
+    "english": "Could not load data. Try again later.",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayMonitor",
+    "source": "合计 {0} {1}     峰值 {2}     回吐 {3}",
+    "english": "Net {0} {1}     Peak {2}     Giveback {3}",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayMonitorDetails",
+    "source": "已实现 {0}    浮动 {1}    完整平仓 {2} 笔    连亏 {3} 笔",
+    "english": "Realized {0}    Floating {1}    Closed trades {2}    Loss streak {3}",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayCarry",
+    "source": "上次日总结 · 下次行动",
+    "english": "Last daily review · Next action",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayNoActionYet",
+    "source": "还没有留下行动。写日总结时可以为下一交易日留一句话。",
+    "english": "No action recorded. Leave yourself a note for the next session in your daily review.",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayFocus",
+    "source": "今日计划与进行中的改进目标",
+    "english": "Today's plan and active improvement goals",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayNoFocus",
+    "source": "可在日记中写下盘前计划，或在交易小结中选择改进目标。",
+    "english": "Add a plan in the journal or choose a goal in the trading summary.",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayLimits",
+    "source": "盈利目标 {0}    亏损线 {1}    最多开仓 {2} 笔",
+    "english": "Profit target {0}    Loss limit {1}    Entry limit {2}",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayProtection",
+    "source": "峰值达到 {0} 后按回吐比例提醒（%）  {1}",
+    "english": "Giveback alerts start at a peak of {0}. Thresholds (%)  {1}",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayNoProtection",
+    "source": "回吐仅展示。可在设置中填写启动金额，或设定当日盈利目标。",
+    "english": "Display only. Set a start amount in settings or set a daily profit target to enable alerts.",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayBoundaries",
+    "source": "今日目标与限额",
+    "english": "Today's targets and limits",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayCalendarPending",
+    "source": "等待日历同步",
+    "english": "Waiting for calendar data",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayCalendarEmpty",
+    "source": "已同步日历中暂无今日后续高重要度事件",
+    "english": "No more high-impact events today in the synced calendar",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayCalendar",
+    "source": "今日待公布 · 高重要度",
+    "english": "Upcoming high-impact events today",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayPatterns",
+    "source": "过去 7 个服务器日 · 常见行为警示",
+    "english": "Frequent behavior warnings over the past 7 server days",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayNoPatterns",
+    "source": "暂无证据充分的行为警示记录",
+    "english": "No behavior warnings with sufficient evidence",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayPrevious",
+    "source": "上次日总结",
+    "english": "Last daily review",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayOpenHint",
+    "source": "右键桌宠，打开盘前简报查看详情。",
+    "english": "Right-click the pet and open Daily briefing for details.",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayPreviousAction",
+    "source": "上次行动（{0}）  {1}",
+    "english": "Previous action ({0})  {1}",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "DayGivebackDetail",
+    "source": "已回吐 {0}（{1}%），触发 {2}% 档",
+    "english": "Giveback {0} ({1}%), reaching the {2}% threshold",
+    "template": true,
+    "preserve": []
+  },
+  {
     "key": "PetReportArchiveRetry",
     "source": "日报归档未完成，将稍后重试。",
     "english": "The report could not be archived. It will be retried later.",

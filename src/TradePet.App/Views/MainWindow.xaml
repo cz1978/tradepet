@@ -474,14 +474,7 @@
                                     </StackPanel>
                                     <StackPanel>
                                         <TextBlock Text="{l:Text Key=S9193400fc57ca032}" Style="{StaticResource MutedTextStyle}" />
-                                        <TextBlock Foreground="{Binding GivebackColor}" FontSize="17" Margin="0,5,0,0">
-                                            <TextBlock.Text>
-                                                <MultiBinding Converter="{StaticResource HistoryMetric}" ConverterParameter="0.##">
-                                                    <Binding Path="SupportsTradeHistory"/>
-                                                    <Binding Path="Giveback"/>
-                                                </MultiBinding>
-                                            </TextBlock.Text>
-                                        </TextBlock>
+                                        <TextBlock Text="{Binding GivebackDisplay}" Foreground="{Binding GivebackColor}" FontSize="16" TextWrapping="Wrap" Margin="0,5,0,0" />
                                     </StackPanel>
                                     <StackPanel>
                                         <TextBlock Text="{l:Text Key=S3225c079cb1148ac}" Style="{StaticResource MutedTextStyle}" />
@@ -1076,10 +1069,13 @@
                                                   TextSearch.TextPath="Label" IsEditable="False"
                                                   SelectedValuePath="Path" SelectedValue="{Binding SelectedTerminalPath, Mode=TwoWay}"
                                                   ToolTip="{l:Text Key=S64e813cf907ff105}" ><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label, Converter={StaticResource UiTranslation}}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
-                                        <TextBlock Text="{l:Text Key=S11f3a940bba1cd6b}" Style="{StaticResource FieldLabelStyle}" Margin="0,18,0,7" />
+                                        <TextBlock Text="{l:Text Key=DayGivebackStart}" Style="{StaticResource FieldLabelStyle}" Margin="0,18,0,7" />
+                                        <TextBox Width="150" HorizontalAlignment="Left" Text="{Binding GivebackStartText, UpdateSourceTrigger=PropertyChanged}" />
+                                        <TextBlock Text="{l:Text Key=DayGivebackLevels}" Style="{StaticResource FieldLabelStyle}" Margin="0,12,0,7" />
                                         <TextBox Width="150" HorizontalAlignment="Left"
-                                                 Text="{Binding GivebackValue, UpdateSourceTrigger=LostFocus}" />
-                                        <TextBlock Text="{l:Text Key=Sf090a0242ad9c32b}" Style="{StaticResource MutedTextStyle}" Margin="0,7,0,16" />
+                                                 Text="{Binding GivebackLevelsText, UpdateSourceTrigger=PropertyChanged}" />
+                                        <TextBlock Text="{l:Text Key=DayGivebackHint}" TextWrapping="Wrap" Style="{StaticResource MutedTextStyle}" Margin="0,7,0,16" />
+                                        <CheckBox Content="{l:Text Key=DayBriefingEnabled}" IsChecked="{Binding DailyBriefingEnabled}" />
                                         <CheckBox Content="{l:Text Key=PetDailyReportArchive}" IsChecked="{Binding DailyReportEnabled}" />
                                         <CheckBox Content="{l:Text Key=PetDailyReportPopup}" IsChecked="{Binding DailyReportPopupEnabled}" IsEnabled="{Binding DailyReportEnabled}" />
                                         <TextBlock Text="{l:Text Key=S46bfbf8de97260cc}" Style="{StaticResource FieldLabelStyle}" Margin="0,14,0,7" />
@@ -1162,7 +1158,11 @@
                                 <StackPanel>
                                     <TextBlock Text="{l:Text Key=S362b575f2ec36f61}" Style="{StaticResource SectionTitleStyle}" />
                                     <TextBlock Text="{l:Text Key=Saba25d51e3440a39}" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,7,0,10" />
-                                    <Button x:Name="ReportDailyButton" Content="{l:Text Key=Sc10d1207661dfdc1}" Command="{Binding ShowDailyTradingReportCommand}" HorizontalAlignment="Left" Style="{StaticResource PrimaryButtonStyle}" />
+                                    <WrapPanel>
+                                        <Button x:Name="ReportDailyButton" Content="{l:Text Key=Sc10d1207661dfdc1}" Command="{Binding ShowDailyTradingReportCommand}" Style="{StaticResource PrimaryButtonStyle}" />
+                                        <Button Content="{l:Text Key=DayBriefing}" Command="{Binding ShowBriefingCommand}" Margin="8,0,0,0" />
+                                        <Button Content="{l:Text Key=DayAlerts}" Command="{Binding ShowAlertCenterCommand}" Margin="8,0,0,0" />
+                                    </WrapPanel>
                                 </StackPanel>
                             </Border>
                             <StackPanel DataContext="{Binding ReviewWorkspace}">

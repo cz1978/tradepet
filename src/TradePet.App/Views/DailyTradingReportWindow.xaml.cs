@@ -34,7 +34,8 @@ public sealed record DailyTradingReport(
     string? ArchivePath = null,
     DailyReportAnalysis? Analysis = null,
     DailyJournal? Journal = null,
-    string DailySourceVersion = "");
+    string DailySourceVersion = "",
+    DailyJournal? PreviousReview = null);
 
 public partial class DailyTradingReportWindow : Window
 {
@@ -81,8 +82,17 @@ public partial class DailyTradingReportWindow : Window
             string.Join("\n", report.Analysis?.Sections.Where(section => section.Title is "风险、回撤与持仓" or "执行纪律与关联结果")
                 .Select(section => TradePet.Core.Localization.UiText.Translate(section.Lines.FirstOrDefault() ?? string.Empty)) ?? []);
         DailyActionBox.Text = report.Journal?.NextAction ?? string.Empty;
-        DailyActionChoices.ItemsSource = report.Analysis?.Sections.FirstOrDefault(section => section.Title == "下一交易日行动清单")?
-            .Lines.Take(3).Select(line => TradePet.Core.Localization.UiText.Translate(line)).ToArray();
+        var choices = report.Analysis?.Sections.FirstOrDefault(section => section.Title == "下一交易日行动清单")?
+            .Lines.Take(3).Select(line => TradePet.Core.Localization.UiText.Translate(line)).ToList() ?? [];
+        PreviousActionText.Visibility = Visibility.Collapsed;
+        if (report.PreviousReview is { } previous && !string.IsNullOrWhiteSpace(previous.NextAction))
+        {
+            PreviousActionText.Text = string.Format(TradePet.Core.Localization.UiText.Get("DayPreviousAction"),
+                previous.ServerDate.ToString("yyyy-MM-dd"), previous.NextAction);
+            PreviousActionText.Visibility = Visibility.Visible;
+            choices.Insert(0, previous.NextAction);
+        }
+        DailyActionChoices.ItemsSource = choices.Distinct().ToArray();
         BehaviorText.Text = TradePet.Core.Localization.UiText.Translate(report.BehaviorAlertCount == 0
             ? "没有记录到风险提醒；不代表全天没有风险"
             : $"{report.BehaviorAlertCount} 条风险提醒，其中冷静期触发 {report.CooldownViolationCount} 条（不含正常检查）");

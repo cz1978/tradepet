@@ -7,6 +7,56 @@ namespace TradePet.Core.Tests;
 public sealed class DailyStateCalculatorTests
 {
     [Fact]
+    public void Giveback_JumpsToHighestLevelAndDoesNotRepeatAfterRecoveryOrNewPeak()
+    {
+        var date = new DateOnly(2026, 12, 14);
+        var plan = GivebackPreferences.Parse("100", "20， 40,75")!.Apply(DailyPlanSettings.BalancedDefault);
+        var calculator = new DailyStateCalculator();
+        DailyCalculationResult At(decimal peak, decimal net, DailyState? prior = null) =>
+            calculator.Calculate("A", date, [], [], plan, prior, peak, net);
+        Assert.Empty(At(99m, 5m).NewFacts);
+        var recovering = calculator.Calculate("A", date, [], [], plan, null, 100m, 10m, evaluateGiveback: false);
+        Assert.Empty(recovering.NewFacts);
+        Assert.False(recovering.State.GivebackAlerted);
+        var first = At(100m, 60m, recovering.State);
+        Assert.Equal(40m, Assert.Single(first.NewFacts).GivebackLevel);
+        var higher = At(200m, 200m, first.State);
+        Assert.Empty(At(200m, 120m, higher.State).NewFacts);
+        var last = At(200m, -5m, higher.State);
+        Assert.Equal(75m, Assert.Single(last.NewFacts).GivebackLevel);
+        Assert.Equal(205m, last.State.Giveback);
+        Assert.Empty(At(200m, -10m, last.State).NewFacts);
+        Assert.Equal(20m, Assert.Single(At(100m, 80m, last.State with { ServerDate = date.AddDays(-1) }).NewFacts).GivebackLevel);
+        Assert.Equal(20m, Assert.Single(At(100m, 80m, last.State with { AccountKey = "B" }).NewFacts).GivebackLevel);
+    }
+
+    [Fact]
+    public void Giveback_BlankStartRequiresTargetAndLegacyStateKeepsFirstLevel()
+    {
+        var date = new DateOnly(2026, 12, 14);
+        var plan = GivebackPreferences.Parse("", "25,50")!.Apply(DailyPlanSettings.BalancedDefault);
+        var calculator = new DailyStateCalculator();
+        var prior = calculator.Calculate("A", date, [], [], plan, null, 100m, 10m);
+        Assert.Empty(prior.NewFacts);
+        var legacy = prior.State with { GivebackAlerted = true, TargetAlerted = true };
+        plan = plan with { DailyTarget = 100m };
+        Assert.Empty(calculator.Calculate("A", date, [], [], plan, legacy, 100m, 75m).NewFacts);
+        Assert.Equal(50m, Assert.Single(calculator.Calculate("A", date, [], [], plan, legacy, 100m, 50m).NewFacts).GivebackLevel);
+    }
+
+    [Theory]
+    [InlineData("-10", "25")]
+    [InlineData("0", "25")]
+    [InlineData("1", "25,25")]
+    [InlineData("", "50,20")]
+    [InlineData("", "10,20,30,40")]
+    [InlineData("", "0")]
+    [InlineData("", "101")]
+    [InlineData("", "20,,50")]
+    public void Giveback_RejectsInvalidConfiguration(string start, string levels) =>
+        Assert.Null(GivebackPreferences.Parse(start, levels));
+
+    [Fact]
     public void PercentageTarget_UsesFixedOpeningBalanceAndStoresResolvedAmountAtReach()
     {
         var date = new DateOnly(2026, 10, 3);

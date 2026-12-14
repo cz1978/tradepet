@@ -14,8 +14,11 @@ public sealed class DailyStateCalculator
         DailyState? previousState,
         decimal? observedHighWaterPnl = null,
         decimal? realizedPnlOverride = null,
-        DateTimeOffset? observedAtUtc = null)
+        DateTimeOffset? observedAtUtc = null,
+        bool evaluateGiveback = true)
     {
+        if (previousState is not null && (previousState.AccountKey != accountKey || previousState.ServerDate != serverDate))
+            previousState = null;
         var completed = trades
             .Where(trade => trade.IsComplete && trade.CloseServerDate == serverDate)
             .OrderBy(trade => trade.ClosedAtUtc)
@@ -24,7 +27,6 @@ public sealed class DailyStateCalculator
         var realized = realizedPnlOverride ?? completed.Sum(trade => trade.NetPnl);
         var floating = openPositions.Sum(position => position.Profit + position.Swap);
         var combined = realized + floating;
-        var priorHigh = previousState?.HighWaterPnl ?? 0m;
         var highWater = Math.Max(0m, Math.Max(combined, observedHighWaterPnl ?? combined));
         var giveback = Math.Max(0m, highWater - combined);
         var consecutiveLossTrades = GetConsecutiveLosses(completed);
@@ -70,23 +72,22 @@ public sealed class DailyStateCalculator
                 $"今日合计 {FormatSigned(combined)}"));
         }
 
-        var givebackAlerted = previousState?.GivebackAlerted ?? false;
-        if (highWater > priorHigh)
+        // Older saved days only recorded whether the first threshold had fired.
+        var notifiedLevel = previousState?.GivebackNotifiedLevel ?? 0m;
+        if (notifiedLevel == 0m && previousState?.GivebackAlerted == true)
+            notifiedLevel = settings.GivebackValue;
+        var level = CrossedGivebackLevel(settings, highWater, giveback);
+        if (evaluateGiveback && level > notifiedLevel)
         {
-            givebackAlerted = false;
-        }
-
-        var givebackThreshold = ResolveGivebackThreshold(settings, highWater);
-        var targetWasReached = targetAmount is > 0m && highWater >= targetAmount.Value;
-        if (!givebackAlerted && targetWasReached && givebackThreshold > 0m && giveback >= givebackThreshold)
-        {
-            givebackAlerted = true;
+            notifiedLevel = level;
             facts.Add(new RuleFact(
                 RuleFactKind.ProfitGiveback,
                 AlertPriority.Important,
                 30,
                 $"今天最高 {FormatSigned(highWater)}，现在剩 {FormatSigned(combined)}。",
-                $"已回吐 {giveback:0.##}"));
+                settings.GivebackMode == GivebackMode.Percentage
+                    ? $"已回吐 {giveback:0.##}（{giveback / highWater * 100m:0.##}%），触发 {level:0.##}% 档"
+                    : $"已回吐 {giveback:0.##}", level));
         }
 
         if (consecutiveLosses >= settings.ConsecutiveLossThreshold &&
@@ -138,13 +139,14 @@ public sealed class DailyStateCalculator
             maximumExposure,
             targetAlerted,
             lossAlerted,
-            givebackAlerted,
+            notifiedLevel > 0m,
             tradeLimitAlerted,
             lotLimitAlerted,
             targetReachedAtUtc,
             targetRuleVersion,
             targetAmountAtReach,
-            Math.Max(1, settings.ConsecutiveLossThreshold));
+            Math.Max(1, settings.ConsecutiveLossThreshold),
+            notifiedLevel);
         return new DailyCalculationResult(state, facts);
     }
 
@@ -183,10 +185,16 @@ public sealed class DailyStateCalculator
         return $"这段合计 {FormatSigned(total)}；再前一笔为{boundary}，更早交易不计入连亏。";
     }
 
-    private static decimal ResolveGivebackThreshold(DailyPlanSettings settings, decimal highWater) =>
-        settings.GivebackMode == GivebackMode.Amount
-            ? Math.Max(0m, settings.GivebackValue)
-            : highWater * Math.Max(0m, settings.GivebackValue) / 100m;
+    public static decimal CrossedGivebackLevel(DailyPlanSettings settings, decimal highWater, decimal giveback)
+    {
+        if (settings.GivebackStart is not > 0m || highWater < settings.GivebackStart) return 0m;
+        if (settings.GivebackMode == GivebackMode.Amount)
+            return giveback >= settings.GivebackValue ? settings.GivebackValue : 0m;
+        var percentage = giveback * 100m / highWater;
+        if (settings.GivebackThirdValue is { } third && percentage >= third) return third;
+        if (settings.GivebackSecondValue is { } second && percentage >= second) return second;
+        return percentage >= settings.GivebackValue ? settings.GivebackValue : 0m;
+    }
 
     private static string FormatSigned(decimal value) => $"{(value >= 0m ? "+" : string.Empty)}{value:0.##}";
 }

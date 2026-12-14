@@ -12,6 +12,7 @@ using TradePet.App.ViewModels;
 using TradePet.App.ViewModels.Review;
 using TradePet.App.Views;
 using TradePet.Core.Domain;
+using TradePet.Core.Localization;
 using TradePet.Core.Pet;
 using TradePet.Core.Protocol;
 using TradePet.Core.Review;
@@ -29,6 +30,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
     private const string ConsoleGuideSettingKey = "console-guide-v1";
     private const string BehaviorSettingKey = "behavior-profiles-v1";
     private const string FloatingLossSettingKey = "floating-loss-alerts-v1";
+    private const string GivebackSettingKey = "giveback-levels-v1";
     private const string FloatingLossFallbackFileName = "floating-loss-alerts.json";
     private const string LossZoneProjectionSettingKey = "loss-zone-projection-version";
     private const string DailyReportLastShownSettingKey = "daily-report-last-shown-v1";
@@ -674,7 +676,14 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             return;
         }
         _viewModel.DailyReportTimeText = dailyReportTime.ToString("HH:mm", CultureInfo.InvariantCulture);
-        _settings = CaptureDailyPlanSettings();
+        var giveback = GivebackPreferences.Parse(_viewModel.GivebackStartText, _viewModel.GivebackLevelsText);
+        if (giveback is null)
+        {
+            UpdateDiagnostic(UiText.Get("DayGivebackInvalid"));
+            await ShowSpeechAsync(UiText.Get("DayGivebackLevels"), UiText.Get("DayGivebackInvalid"), TimeSpan.FromSeconds(8));
+            return;
+        }
+        _settings = giveback.Apply(CaptureDailyPlanSettings());
         _savedLossZoneTolerance = _viewModel.LossZoneTolerance;
         _floatingLossPolicy = _viewModel.GetFloatingLossPolicy();
         var desktop = CaptureDesktopSettings(_setupVersion);
@@ -691,6 +700,9 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         var floatingPolicyPersisted = false;
         if (_account is not null)
         {
+            settingsPersisted &= await TryPersistLiveAsync(
+                () => _database.SaveSettingAsync($"account:{_account.Scope.AccountKey}", GivebackSettingKey,
+                    giveback, _cancellation.Token), "保存回吐提醒设置");
             var floatingPolicyPersistedToDatabase = await TryPersistLiveAsync(
                 () => _database.SaveSettingAsync(
                     $"account:{_account.Scope.AccountKey}", FloatingLossSettingKey, _floatingLossPolicy, _cancellation.Token),
@@ -724,7 +736,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         }
     }
 
-    private DailyPlanSettings CaptureDailyPlanSettings() => DailyPlanSettings.BalancedDefault with
+    private DailyPlanSettings CaptureDailyPlanSettings() => _settings with
         {
             DailyTarget = _viewModel.DailyTargetUnitIndex == 0 ? _viewModel.DailyTarget : null,
             DailyTargetPercentage = _viewModel.DailyTargetUnitIndex == 1 ? _viewModel.DailyTarget : null,
@@ -738,8 +750,6 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             MaximumLot = _viewModel.MaximumLot,
             StopLossReminderEnabled = _viewModel.StopLossReminderEnabled,
             StopLossReminderSeconds = _viewModel.StopLossReminderSeconds,
-            GivebackMode = GivebackMode.Percentage,
-            GivebackValue = _viewModel.GivebackValue,
         };
 
     private async Task SaveDailyPlanCoreAsync()
@@ -840,7 +850,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.PetCompletionFeedbackEnabled,
             _viewModel.PetIdleAnimationsEnabled,
             _viewModel.PetSoundEnabled,
-            _viewModel.PetSoundVolume);
+            _viewModel.PetSoundVolume,
+            _viewModel.DailyBriefingEnabled);
 
     private async Task SaveCompanionPreferencesCoreAsync()
     {
@@ -1251,6 +1262,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             DismissActiveAlert();
             await OnUiAsync(() =>
             {
+                if (_dayCenter is not null) UpdateDayMonitor(_dayCenter);
+                _viewModel.GivebackDisplay = "—";
                 _viewModel.ConnectionText = waitingForTerminal ? "等待手动启动交易终端" : "交易终端已断开";
                 if (_activePlatform == TradingPlatform.Mt4)
                 {
@@ -1447,6 +1460,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         {
             await OnUiAsync(() =>
             {
+                _viewModel.GivebackDisplay = "—";
+                if (_dayCenter is not null) UpdateDayMonitor(_dayCenter);
                 _viewModel.FloatingPnl = batch.Account.FloatingPnl;
                 _viewModel.RiskText = "MT4 · 实时持仓监控";
                 _viewModel.ReviewSyncText = "MT4 · 更新插件并等待报价校时后读取历史";
@@ -1678,7 +1693,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
                 await AddTimelineAsync(TimelineKind.StopLossChanged, $"{change.Symbol} {FormatTradeChange(change.Kind)}");
                 if (change.Kind == TradeDomainEventKind.StopLossRemoved)
                 {
-                    await ShowSpeechAsync("止损被撤掉了。", change.Symbol, TimeSpan.FromSeconds(7));
+                    await ShowInformationReminderAsync("止损被撤掉了。", change.Symbol, TimeSpan.FromSeconds(7));
                 }
                 break;
             case TradeDomainEventKind.TakeProfitAdded:
@@ -2064,7 +2079,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _dailyState,
             CalculateObservedHighWater(),
             CalculateDailyRealizedPnl(),
-            isRecovery ? null : _account.CapturedAtUtc);
+            isRecovery ? null : _account.CapturedAtUtc,
+            evaluateGiveback: !isRecovery);
         _dailyState = result.State;
         var discreteStateChanged = _persistedDailyState is null || result.State with
         {
@@ -2499,7 +2515,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _economicCalendarEvents, snapshot.ServerUtcOffsetSeconds));
         if (newlyPublished.Length > 0)
         {
-            await ShowSpeechAsync(
+            await ShowInformationReminderAsync(
                 newlyPublished.Length == 1 ? "重要宏观数据已公布" : $"{newlyPublished.Length} 项高重要度数据已公布",
                 FormatMacroReminderDetails(newlyPublished, includeValues: true),
                 TimeSpan.FromSeconds(newlyPublished.Length == 1 ? 12 : 18));
@@ -2543,6 +2559,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         }
 
         _loadedScope = scope;
+        _livePnlPeak = 0m;
+        await OnUiAsync(() => _dayCenter?.Close());
         InvalidateAnalytics();
         _missingStopLossAlerted.Clear();
         if (!_persistenceAvailable)
@@ -2578,6 +2596,9 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         }
         var storedDay = await _database.LoadTradingDayAsync(_account.Scope.AccountKey, _serverDate, _cancellation.Token);
         _settings = storedDay?.Settings ?? DailyPlanSettings.BalancedDefault;
+        if (storedDay is null && await _database.LoadSettingAsync<GivebackPreferences>(
+                $"account:{_account.Scope.AccountKey}", GivebackSettingKey, _cancellation.Token) is { } giveback)
+            _settings = giveback.Apply(_settings);
         _dailyState = storedDay?.State;
         _equitySamples.AddRange(await _database.LoadEquitySamplesAsync(
             _account.Scope.AccountKey, _serverDate, _cancellation.Token));
@@ -2657,7 +2678,9 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.MaximumLot = _settings.MaximumLot;
             _viewModel.StopLossReminderEnabled = _settings.StopLossReminderEnabled;
             _viewModel.StopLossReminderSeconds = _settings.StopLossReminderSeconds;
-            _viewModel.GivebackValue = _settings.GivebackValue;
+            _viewModel.GivebackLevelsText = GivebackPreferences.FormatLevels(_settings);
+            _viewModel.GivebackStartText = _settings.GivebackStartAmount?.ToString(CultureInfo.InvariantCulture) ?? "";
+            _viewModel.GivebackDisplay = "—";
             _viewModel.BehaviorPresetText = _behaviorPolicies.SelectedPreset switch
             {
                 BehaviorPreset.Conservative => "保守",
@@ -2757,6 +2780,9 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.ConsecutiveLosses = 0;
             _viewModel.HighWaterPnl = 0m;
             _viewModel.Giveback = 0m;
+            _viewModel.GivebackLevelsText = GivebackPreferences.FormatLevels(_settings);
+            _viewModel.GivebackStartText = "";
+            _viewModel.GivebackDisplay = "—";
             _viewModel.PlanItems.Clear();
             _viewModel.StructuredPlans.Clear();
             _viewModel.LossZones.Clear();
@@ -5678,6 +5704,9 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.FloatingPnl = state.FloatingPnl;
             _viewModel.HighWaterPnl = state.HighWaterPnl;
             _viewModel.Giveback = state.Giveback;
+            _viewModel.GivebackDisplay = _viewModel.SupportsTradeHistory && state.HighWaterPnl > 0m
+                ? $"{state.Giveback:0.##}  ·  {state.Giveback * 100m / state.HighWaterPnl:0.##}%" : "—";
+            if (_dayCenter is not null) UpdateDayMonitor(_dayCenter);
             _viewModel.TradeCount = state.TradeCount;
             _viewModel.WinCount = state.WinCount;
             _viewModel.LossCount = state.LossCount;
@@ -5760,16 +5789,19 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             return false;
         }
 
-        if (persistDelivery && _account is not null)
+        string? deliveryKey = null;
+        if (persistDelivery && _account is not null && _persistenceAvailable)
         {
             try
             {
-                if (_persistenceAvailable && !await _database.TryMarkAlertDeliveredAsync(
+                var key = deduplicateInMemory ? $"{alert.Id}:priority-{(int)alert.Priority}" : $"{alert.Id}:repeat-{Guid.NewGuid():N}";
+                if (!await _database.TryMarkAlertDeliveredAsync(
                         _account.Scope.AccountKey, alertDate,
-                        alert with { Id = $"{alert.Id}:priority-{(int)alert.Priority}" }, _cancellation.Token))
+                        alert with { Id = key }, _cancellation.Token))
                 {
                     return false;
                 }
+                deliveryKey = key;
             }
             catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
             {
@@ -5798,7 +5830,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         var version = Interlocked.Increment(ref _alertVersion);
         _activeAlertId = alert.Id;
         _activeAlertPriority = alert.Priority;
-        _activeAlertContext = CaptureAlert(alert, signal, lossZone, currentPrice, persistDelivery, deduplicateInMemory);
+        _activeAlertContext = CaptureAlert(alert, signal, lossZone, currentPrice, persistDelivery, deduplicateInMemory)
+            with { DeliveryKey = deliveryKey, Date = alertDate };
         if (alert.Facts.Any(fact => fact.Kind == RuleFactKind.MissingStopLoss) &&
             long.TryParse(alert.Id.Split(':')[^1], out var missingStopId)) _missingStopLossAlerted.Add(missingStopId);
         _petState = _petBehavior.ApplySignal(_petState, signal, alert.OccurredAtUtc);
@@ -5831,11 +5864,13 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.PetActivity = _petState.Current.Activity;
         });
         _ = HideBubbleLaterAsync(version, TimeSpan.FromSeconds(alert.Priority >= AlertPriority.Important ? 12 : 8));
+        if (deliveryKey is not null) await RefreshAlertCenterAsync();
         return true;
     }
 
     private void AcknowledgeAlert()
     {
+        RecordAlertResponse(_activeAlertContext, AlertResponse.Acknowledged);
         if (_activeAlertId is { } id)
         {
             var threshold = FloatingLossThreshold(id);
@@ -5850,6 +5885,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
     private void SnoozeAlert()
     {
         var context = _activeAlertContext;
+        RecordAlertResponse(context, AlertResponse.Snoozed);
         DismissActiveAlert();
         if (context is null) return;
         var key = AlertDeliveryIdentity.Create(context.AccountKey ?? "session", context.Date, context.Alert.Id);
@@ -5864,7 +5900,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
                     if (((ICollection<KeyValuePair<string, PendingAlert>>)_snoozedAlerts).Remove(new(key, context)) &&
                         IsAlertRelevant(context) && RefreshPendingAlert(context) is { } currentAlert)
                         await ShowAlertAsync(currentAlert, context.Signal, context.Zone, context.Price,
-                            persistDelivery: false, deduplicateInMemory: false);
+                            persistDelivery: context.Persist, deduplicateInMemory: false);
                 });
             }
             catch (OperationCanceledException) { }
@@ -5874,6 +5910,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
 
     private void MuteCurrentTradeAlert()
     {
+        RecordAlertResponse(_activeAlertContext, AlertResponse.Muted);
         if (_activeAlertId is not null)
         {
             if (IsFloatingLossAlert(_activeAlertId))
@@ -5992,6 +6029,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             await _scheduler.DelayAsync(TimeSpan.FromSeconds(8), cancellationToken);
             await WithStateGateAsync(DrainDeferredAlertsAsync);
             await WithStateGateAsync(UpdateDataHealthAsync);
+            await WithStateGateAsync(TryShowDailyBriefingAsync);
             if (_petState.Current.ActiveAlertPriority is null && !_viewModel.IsBubbleVisible &&
                 _viewModel.PetIdleAnimationsEnabled && !_viewModel.IsFocusMode)
             {
@@ -6101,7 +6139,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
                 .ToArray();
             if (fiveMinuteEvents.Length > 0)
             {
-                await ShowSpeechAsync(
+                await ShowInformationReminderAsync(
                     fiveMinuteEvents.Length == 1
                         ? "5 分钟后有高重要度事件"
                         : $"5 分钟内有 {fiveMinuteEvents.Length} 项高重要度事件",
@@ -6116,7 +6154,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
                     .ToArray();
                 if (thirtyMinuteEvents.Length > 0)
                 {
-                    await ShowSpeechAsync(
+                    await ShowInformationReminderAsync(
                         thirtyMinuteEvents.Length == 1
                             ? "30 分钟内有高重要度事件"
                             : $"30 分钟内有 {thirtyMinuteEvents.Length} 项高重要度事件",
@@ -6316,7 +6354,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
                 facts.CooldownViolationCount,
                 string.Empty,
                 Journal: data.DailyJournals.GetValueOrDefault(date),
-                DailySourceVersion: facts.SourceVersion);
+                DailySourceVersion: facts.SourceVersion,
+                PreviousReview: await _database.LoadPreviousReviewAsync(accountKey, date, _cancellation.Token));
             report = report with { Analysis = DailyReportAnalyzer.Analyze(data with { Currency = report.Currency }, facts, report.IsLive) };
             var markdown = BuildDailyReportMarkdown(data, facts, report);
             var archivePath = await ArchiveDailyReportAsync(report, markdown);
@@ -7041,6 +7080,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.MiniPositionPinned = settings.MiniPositionPinned;
             _viewModel.DailyReportEnabled = settings.DailyReportEnabled;
             _viewModel.DailyReportPopupEnabled = settings.DailyReportPopupEnabled;
+            _viewModel.DailyBriefingEnabled = settings.DailyBriefingEnabled;
             _viewModel.QuickReviewPromptEnabled = settings.QuickReviewPromptEnabled;
             _viewModel.EntryReasonPromptEnabled = settings.EntryReasonPromptEnabled;
             _viewModel.PetTapResponseEnabled = settings.PetTapResponseEnabled;
@@ -7104,7 +7144,11 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _equitySamples,
             _cashFlows.Values.ToArray(),
             0m);
-        return Math.Max(_analyticsHistoricalHigh.Value, currentCombined);
+        // Preserve brief peaks between the periodic equity samples, using only live account snapshots.
+        if (_workerSessionPhase == WorkerSessionPhase.Live && _account is not null &&
+            (dailyDeals.Length == 0 || dailyDeals[^1].OccurredAtUtc <= _account.CapturedAtUtc))
+            _livePnlPeak = Math.Max(_livePnlPeak, currentCombined);
+        return Math.Max(_analyticsHistoricalHigh.Value, Math.Max(_livePnlPeak, currentCombined));
     }
 
     private IReadOnlyList<TradeRecord> ProjectTrades() =>
@@ -7329,7 +7373,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         {
             return "已触及每日亏损线";
         }
-        if (state?.GivebackAlerted == true)
+        if (state?.GivebackAlerted == true &&
+            DailyStateCalculator.CrossedGivebackLevel(_settings, state.HighWaterPnl, state.Giveback) > 0m)
         {
             return "盈利回吐提醒";
         }
@@ -7392,7 +7437,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         bool PetCompletionFeedbackEnabled = true,
         bool PetIdleAnimationsEnabled = true,
         bool PetSoundEnabled = false,
-        double PetSoundVolume = 0.25);
+        double PetSoundVolume = 0.25,
+        bool DailyBriefingEnabled = true);
 
     private sealed record BehaviorReviewEditCommand(
         string AccountKey,

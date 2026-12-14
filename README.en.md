@@ -4,13 +4,20 @@ English | [简体中文](README.md#简体中文)
 
 > Trade alongside you, never on your behalf.
 
-**Current version: 1.1.1 (stable)** · [Download Windows portable release](https://github.com/cz1978/tradepet/releases/tag/v1.1.1) · [Installation and upgrades](INSTALL.en.md) · [Changelog](CHANGELOG.en.md) · [MIT License](LICENSE)
+**Current version: 1.2.0 (stable)** · [Download Windows portable release](https://github.com/cz1978/tradepet/releases/tag/v1.2.0) · [Installation and upgrades](INSTALL.en.md) · [Changelog](CHANGELOG.en.md) · [MIT License](LICENSE)
 
-`1.1.1` fixes floating-loss alert muting and repeated reminders, corrects pet movement and trading-state reactions, and reduces repeated database writes, position-history queries and MT5 chart scans. Windows packages bundle .NET, Python, both read-only bridges and bilingual documentation.
+`1.2.0` adds a daily briefing and an alert center. Carry forward the last completed review’s action and set up to three profit giveback thresholds per account. The Windows package includes .NET, Python, read-only MT4 and MT5 bridges and bilingual documentation.
 
 TradePet is a local Windows trading desktop pet. It connects to MT5 or MT4 in read-only mode and brings positions, risk, quick notes, reviews, macroeconomic events and daily reports into a desktop assistant.
 
 It does not place, close or modify orders. It focuses on easily overlooked questions: did you follow your plan, repeatedly lose in the same zone, give back profits, and what did you do well today?
+
+## 1.2.0 updates
+
+- **Daily briefing** shows a bubble after the first successful connection of each trading server day. Right-click the pet to see today’s plan, active goals, upcoming high-impact events and behavior warnings from the previous seven server days. Automatic briefings can be disabled in settings.
+- **Carry forward the last action.** The briefing and daily report use the most recent completed review for the same account, skipping drafts and gaps. Select the previous action from the daily review suggestions to reuse it. Existing text stays in place until you choose a suggestion.
+- **Profit giveback monitoring** shows realized, floating and total P/L, the daily peak and the amount and percentage given back. Set a starting profit and up to three percentage thresholds per account. A jump triggers only the highest level crossed. Each level fires at most once per server day.
+- **Alert center** lists deliveries and notices for the current account and server day. See which alerts were acknowledged, snoozed or muted, or filter for risk alerts with no recorded action.
 
 ## 1.1.1 updates
 
@@ -96,11 +103,11 @@ Default archive:
 
 The [illustrated guide](docs/images/tradepet-rc6-install-guide.png) shows extraction, bridge installation and chart attachment. Its screenshots use Chinese; [English instructions](INSTALL.en.md) describe the same actions. Python is bundled; the bridge still needs installation and manual chart attachment.
 
-Download **`TradePet-1.1.1-win-x64.zip`**, extract the entire ZIP and run `TradePet.exe`. GitHub **Source code** archives are not application installers. Do not move the EXE alone.
+Download **`TradePet-1.2.0-win-x64.zip`**, extract the entire ZIP and run `TradePet.exe`. GitHub **Source code** archives are not application installers. Do not move the EXE alone.
 
 The package includes .NET 8, 64-bit Python 3.13, MetaTrader5/NumPy, read-only MT4/MT5 plugins and documentation. No separate Python or dependency download is needed. `rc.5` and earlier did not bundle Python; upgrading is recommended. MT4 needs no Python. See [installation, upgrades, checksums and troubleshooting](INSTALL.en.md).
 
-### Platform support (1.1.1)
+### Platform support (1.2.0)
 
 | Feature | MT5 | MT4 |
 | --- | --- | --- |
