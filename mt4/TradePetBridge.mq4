@@ -75,6 +75,44 @@ void RecordQuote(string symbol, bool tick_event = false)
 
 void OnTick() { RecordQuote(Symbol(),true); }
 
+bool IsWatchGold(string name)
+{
+   StringToUpper(name);
+   return StringFind(name,"XAUUSD")>=0 || name=="GOLD" || StringFind(name,"GOLD.")==0
+      || StringFind(name,"GOLD_")==0 || StringFind(name,"GOLD-")==0;
+}
+
+// Read only symbols already available in Market Watch. CopyRates returns oldest first.
+string GoldSnapshot(string preferred, datetime utc)
+{
+   if(!IsConnected()) return "";
+   int total=SymbolsTotal(true);
+   for(int i=-1; i<total; i++)
+   {
+      string name=i<0 ? preferred : SymbolName(i,true);
+      if(!IsWatchGold(name) || (i>=0 && name==preferred)) continue;
+      MqlTick tick;
+      if(!SymbolInfoTick(name,tick) || tick.bid<=0) continue;
+      datetime quoted=tick.time-server_offset;
+      if(utc-quoted>30 || quoted-utc>5) continue;
+      MqlRates rates[];
+      int count=CopyRates(name,PERIOD_M5,0,100,rates);
+      if(count<40 || tick.time<rates[count-1].time || tick.time-rates[count-1].time>=300) continue;
+      rates[count-1].high=MathMax(rates[count-1].high,tick.bid);
+      rates[count-1].low=MathMin(rates[count-1].low,tick.bid);
+      rates[count-1].close=tick.bid;
+      string bars="";
+      for(int j=0; j<count; j++)
+      {
+         if(j>0) bars+=",";
+         bars+="["+IntegerToString((long)rates[j].time-server_offset)+","+Number(rates[j].open)
+            +","+Number(rates[j].high)+","+Number(rates[j].low)+","+Number(rates[j].close)+"]";
+      }
+      return ",\"marketWatch\":{\"symbol\":"+Quote(name)+",\"quotedAtUtc\":"+Utc(quoted)+",\"bars\":["+bars+"]}";
+   }
+   return "";
+}
+
 string QuotesSnapshot()
 {
    long chart=ChartFirst();
@@ -157,11 +195,13 @@ void OnTimer()
    last_server_time = server_time;
    int offset = server_offset;
    string positions = "", orders = "", specs = "", live_signature = "";
+   string preferred_gold = Symbol();
    int total = OrdersTotal();
    for(int index = 0; index < total; index++)
    {
       if(!OrderSelect(index, SELECT_BY_POS, MODE_TRADES)) return;
       string symbol = OrderSymbol();
+      if(OrderType()<=OP_SELL && IsWatchGold(symbol)) preferred_gold=symbol;
       RecordQuote(symbol);
       int kind = OrderType();
       string ticket = IntegerToString(OrderTicket());
@@ -216,6 +256,7 @@ void OnTimer()
       + (have_offset ? ",\"serverUtcOffsetSeconds\":" + IntegerToString(offset) : "")
       + ",\"positions\":[" + positions + "],\"orders\":[" + orders + "],\"symbolSpecifications\":[" + specs + "]"
       + ",\"liveOrderSignature\":" + Quote(live_signature)
+      + (have_offset ? GoldSnapshot(preferred_gold,utc) : "")
       + (have_offset ? ",\"charts\":" + ChartSnapshot() + ",\"quotes\":" + QuotesSnapshot() : "") + "}";
    int file = FileOpen("TradePet\\snapshot.tmp", FILE_WRITE | FILE_TXT | FILE_ANSI, 0, CP_UTF8);
    if(file == INVALID_HANDLE) return;

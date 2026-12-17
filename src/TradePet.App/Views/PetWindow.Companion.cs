@@ -25,6 +25,12 @@ public partial class PetWindow
 
     private void HandleCompanionPropertyChanged(string? property)
     {
+        if (property == nameof(MainViewModel.IsMarketNotice) && _viewModel.IsMarketNotice)
+        {
+            PetSprite.RestartMarketCall();
+            if (_viewModel.PetSoundEnabled && !_viewModel.IsFocusMode)
+                _companionSounds.Play(CompanionSound.Saved, _viewModel.PetSoundVolume);
+        }
         if (property == nameof(MainViewModel.CompanionReaction))
         {
             var reaction = _viewModel.CompanionReaction;

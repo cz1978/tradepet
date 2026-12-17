@@ -30,6 +30,9 @@
     <Content Include="..\..\tools\repair_history_database.py" Link="Runtime\tools\repair_history_database.py" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\baoer-pet\pet.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\baoer-pet\spritesheet.webp" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\baoer-pet\market.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\baoer-pet\market-daily.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\baoer-pet\market-active.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Runtime\TradePetBridge.ex5" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\mt5\TradePetBridge.mq5" Link="Runtime\TradePetBridge.mq5" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\mt4\TradePetBridge.mq4" Link="Runtime\mt4\TradePetBridge.mq4" CopyToOutputDirectory="PreserveNewest" />

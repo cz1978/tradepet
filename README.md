@@ -6,13 +6,21 @@
 
 > Trade alongside you, never on your behalf.
 
-**Current version: 1.2.0 (stable)** · [Download Windows portable release](https://github.com/cz1978/tradepet/releases/tag/v1.2.0) · [Installation and upgrades](INSTALL.en.md) · [Changelog](CHANGELOG.en.md) · [MIT License](LICENSE)
+**Current version: 1.3.0 (stable)** · [Download Windows portable release](https://github.com/cz1978/tradepet/releases/tag/v1.3.0) · [Installation and upgrades](INSTALL.en.md) · [Changelog](CHANGELOG.en.md) · [MIT License](LICENSE)
 
-`1.2.0` adds a daily briefing and an alert center. Carry forward the last completed review’s action and set up to three profit giveback thresholds per account. The Windows package includes .NET, Python, read-only MT4 and MT5 bridges and bilingual documentation.
+`1.3.0` watches gold even when you have no open positions. The pet uses 15 animations across five market states and alerts you to breakouts and squeeze releases before the M5 candle closes.
 
 TradePet is a local Windows trading desktop pet. It connects to MT5 or MT4 in read-only mode and brings positions, risk, quick notes, reviews, macroeconomic events and daily reports into a desktop assistant.
 
 It does not place, close or modify orders. It focuses on easily overlooked questions: did you follow your plan, repeatedly lose in the same zone, give back profits, and what did you do well today?
+
+### Gold watch in 1.3.0
+
+The XAU badge shows whether gold is quiet, compressed, worth watching, in focus or losing momentum. Hover for the exact symbol, quote, prior 20-bar channel, ATR and momentum. To disable it, clear the gold watch option in settings and save.
+
+- TradePet uses one local M5 feed even when flat. Keep XAUUSD (including broker suffixes) or GOLD visible in Market Watch. MT4 needs the updated read-only bridge. A missing quote, a quote over 30 seconds old or fewer than 40 bars shows “Waiting”.
+- The pet alerts on a break of the previous 20 completed highs or lows, or when the Bollinger Bands (20, 2) leave the Keltner Channel (20, 1.5). The current candle counts immediately. Each side and squeeze release can alert once per candle. Risk alerts take priority.
+- Keltner uses the mean typical price and mean true range. Momentum uses a 20-period linear regression of detrended closes. Wilder ATR(14) uses closed bars. These states describe activity. Intrabar moves may reverse, and sampling or connection gaps can miss events.
 
 ### 1.2.0 updates
 
@@ -113,15 +121,16 @@ Default archive:
 
 The [illustrated guide](docs/images/tradepet-rc6-install-guide.png) shows extraction, bridge installation and chart attachment. Its screenshots use Chinese; [English instructions](INSTALL.en.md) describe the same actions. Python is bundled; the bridge still needs installation and manual chart attachment.
 
-Download **`TradePet-1.2.0-win-x64.zip`**, extract the entire ZIP and run `TradePet.exe`. GitHub **Source code** archives are not application installers. Do not move the EXE alone.
+Download **`TradePet-1.3.0-win-x64.zip`**, extract the entire ZIP and run `TradePet.exe`. GitHub **Source code** archives are not application installers. Do not move the EXE alone.
 
 The package includes .NET 8, 64-bit Python 3.13, MetaTrader5/NumPy, read-only MT4/MT5 plugins and documentation. No separate Python or dependency download is needed. `rc.5` and earlier did not bundle Python; upgrading is recommended. MT4 needs no Python. See [installation, upgrades, checksums and troubleshooting](INSTALL.en.md).
 
-#### Platform support (1.2.0)
+#### Platform support (1.3.0)
 
 | Feature | MT5 | MT4 |
 | --- | --- | --- |
 | Accounts, positions, pending orders, floating-loss monitoring | Supported | Supported |
+| Live gold alerts | Bundled collector | Update and reattach the bridge |
 | History, reviews, loss zones | Hedging accounts | Persistent archive; partial closes grouped only with broker ticket-link evidence |
 | Chart plans and daily reports | Some features require bridge | Updated bridge required |
 | Economic calendar | MT5 built-in | Forex Factory weekly calendar, advance reminders; no live actuals |
@@ -203,13 +212,21 @@ An evolving personal tool, primarily verified on Windows x64, WeTrade MT5 and he
 
 > 陪你交易，不替你交易。
 
-**当前版本：1.2.0（正式版）** · [下载 Windows 便携版](https://github.com/cz1978/tradepet/releases/tag/v1.2.0) · [安装与升级说明](INSTALL.md) · [更新日志](CHANGELOG.md) · [MIT 许可证](LICENSE)
+**当前版本：1.3.0（正式版）** · [下载 Windows 便携版](https://github.com/cz1978/tradepet/releases/tag/v1.3.0) · [安装与升级说明](INSTALL.md) · [更新日志](CHANGELOG.md) · [MIT 许可证](LICENSE)
 
-`1.2.0` 新增盘前简报和提醒中心。上次日总结里的行动可延续到今天，盈利回吐支持按账户设置最多三档提醒。Windows 便携包内置 .NET、Python、MT4/MT5 只读插件和中英说明。
+`1.3.0` 新增黄金盘中提醒，空仓也能看行情。桌宠用 15 套动作展示五种行情状态，价格突破或波动解除压缩时直接提醒，无需等 M5 收盘。
 
 TradePet 是一款面向 Windows 的本地交易桌宠。它以只读方式连接 MT5 或 MT4，把持仓、风险、快速记录、复盘、宏观事件和每日报告收进桌面助手里。
 
 TradePet 不下单、不平仓、不改单。它关心的是交易者最容易忽略的事：是否按计划执行、是否重复在同一区域亏损、盈利是否正在回吐，以及今天到底做对了什么。
+
+### 1.3.0 黄金盯盘
+
+宠物头顶的 XAU 标记会显示“没啥行情”“可能要动了”“开始动了”“行情来了！”或“开始乏力了”。“开始动了”表示波动或动能正在增强，“行情来了！”表示已经触发盘中提醒条件。悬停可查看实际品种、报价、前 20 根高低点、ATR 和动能。可在设置里取消“黄金盘中盯盘与重点提醒”并保存。
+
+- 空仓时也读取一个本机 M5 报价。请在终端行情报价中保留 XAUUSD（支持券商后缀）或 GOLD。MT4 需要更新并重新挂载只读插件。缺少报价、报价超过 30 秒或不足 40 根 K 线时显示“待报价”。
+- 当前价格越过前 20 根已收盘 K 线的最高价或最低价，或布林带（20，2）解除肯特纳通道（20，1.5）内的压缩时，宠物立即提醒。同一根 M5 内，上破、下破、解除压缩各提醒一次。风控警报优先。
+- 肯特纳通道使用典型价均值和真实波幅均值。动能取去趋势收盘价的 20 期线性回归末值。Wilder ATR(14) 只用已收盘 K 线。状态用于描述活跃度，盘中信号可能回撤，采样间隔和断线期间可能漏报。
 
 ### 1.2.0 更新
 
@@ -310,15 +327,16 @@ TradePet 会把完整亏损交易投影为可追溯的价格区域，记录进�
 
 **[查看图文安装教程（含 Bridge 安装与挂图）](docs/images/tradepet-rc6-install-guide.png)**。Python 已内置，Bridge 仍需点击安装，再手动拖到交易终端的图表上运行。
 
-普通用户请下载发布页中的 **`TradePet-1.2.0-win-x64.zip`**，完整解压后运行 `TradePet.exe`。不要下载 GitHub 自动生成的 `Source code` 源码包作为安装包，也不要单独移动 EXE。
+普通用户请下载发布页中的 **`TradePet-1.3.0-win-x64.zip`**，完整解压后运行 `TradePet.exe`。不要下载 GitHub 自动生成的 `Source code` 源码包作为安装包，也不要单独移动 EXE。
 
-`1.2.0` 新增盘前简报和提醒中心。上次日总结里的行动可延续到今天，盈利回吐支持按账户设置最多三档提醒。Windows 便携包内置 .NET、Python、MT4/MT5 只读插件和中英说明。
+`1.3.0` 新增黄金盘中提醒，空仓也能看行情。桌宠用 15 套动作展示五种行情状态，价格突破或波动解除压缩时直接提醒，无需等 M5 收盘。
 
-#### 平台支持范围（1.2.0）
+#### 平台支持范围（1.3.0）
 
 | 功能 | MT5 | MT4 |
 | --- | --- | --- |
 | 账户、持仓、挂单、浮亏监控 | 支持 | 支持 |
+| 黄金盘中提醒 | 内置采集器 | 需更新并重新挂载插件 |
 | 成交历史、交易复盘、亏损区域 | 对冲账户支持 | 支持订单持久存档；有 broker 票号关联证据的部分平仓按整笔持仓归集 |
 | 图表计划、每日交易报告 | 支持，部分功能需要桥接插件 | 支持，需要新版桥接插件 |
 | 经济日历 | MT5 内置日历 | Forex Factory 公开周历及事前提醒，不提供实时公布值 |

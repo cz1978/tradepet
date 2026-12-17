@@ -4,13 +4,21 @@ English | [简体中文](README.md#简体中文)
 
 > Trade alongside you, never on your behalf.
 
-**Current version: 1.2.0 (stable)** · [Download Windows portable release](https://github.com/cz1978/tradepet/releases/tag/v1.2.0) · [Installation and upgrades](INSTALL.en.md) · [Changelog](CHANGELOG.en.md) · [MIT License](LICENSE)
+**Current version: 1.3.0 (stable)** · [Download Windows portable release](https://github.com/cz1978/tradepet/releases/tag/v1.3.0) · [Installation and upgrades](INSTALL.en.md) · [Changelog](CHANGELOG.en.md) · [MIT License](LICENSE)
 
-`1.2.0` adds a daily briefing and an alert center. Carry forward the last completed review’s action and set up to three profit giveback thresholds per account. The Windows package includes .NET, Python, read-only MT4 and MT5 bridges and bilingual documentation.
+`1.3.0` watches gold even when you have no open positions. The pet uses 15 animations across five market states and alerts you to breakouts and squeeze releases before the M5 candle closes.
 
 TradePet is a local Windows trading desktop pet. It connects to MT5 or MT4 in read-only mode and brings positions, risk, quick notes, reviews, macroeconomic events and daily reports into a desktop assistant.
 
 It does not place, close or modify orders. It focuses on easily overlooked questions: did you follow your plan, repeatedly lose in the same zone, give back profits, and what did you do well today?
+
+## Gold watch in 1.3.0
+
+The XAU badge shows whether gold is quiet, compressed, worth watching, in focus or losing momentum. Hover for the exact symbol, quote, prior 20-bar channel, ATR and momentum. To disable it, clear the gold watch option in settings and save.
+
+- TradePet uses one local M5 feed even when flat. Keep XAUUSD (including broker suffixes) or GOLD visible in Market Watch. MT4 needs the updated read-only bridge. A missing quote, a quote over 30 seconds old or fewer than 40 bars shows “Waiting”.
+- The pet alerts on a break of the previous 20 completed highs or lows, or when the Bollinger Bands (20, 2) leave the Keltner Channel (20, 1.5). The current candle counts immediately. Each side and squeeze release can alert once per candle. Risk alerts take priority.
+- Keltner uses the mean typical price and mean true range. Momentum uses a 20-period linear regression of detrended closes. Wilder ATR(14) uses closed bars. These states describe activity. Intrabar moves may reverse, and sampling or connection gaps can miss events.
 
 ## 1.2.0 updates
 
@@ -103,15 +111,16 @@ Default archive:
 
 The [illustrated guide](docs/images/tradepet-rc6-install-guide.png) shows extraction, bridge installation and chart attachment. Its screenshots use Chinese; [English instructions](INSTALL.en.md) describe the same actions. Python is bundled; the bridge still needs installation and manual chart attachment.
 
-Download **`TradePet-1.2.0-win-x64.zip`**, extract the entire ZIP and run `TradePet.exe`. GitHub **Source code** archives are not application installers. Do not move the EXE alone.
+Download **`TradePet-1.3.0-win-x64.zip`**, extract the entire ZIP and run `TradePet.exe`. GitHub **Source code** archives are not application installers. Do not move the EXE alone.
 
 The package includes .NET 8, 64-bit Python 3.13, MetaTrader5/NumPy, read-only MT4/MT5 plugins and documentation. No separate Python or dependency download is needed. `rc.5` and earlier did not bundle Python; upgrading is recommended. MT4 needs no Python. See [installation, upgrades, checksums and troubleshooting](INSTALL.en.md).
 
-### Platform support (1.2.0)
+### Platform support (1.3.0)
 
 | Feature | MT5 | MT4 |
 | --- | --- | --- |
 | Accounts, positions, pending orders, floating-loss monitoring | Supported | Supported |
+| Live gold alerts | Bundled collector | Update and reattach the bridge |
 | History, reviews, loss zones | Hedging accounts | Persistent archive; partial closes grouped only with broker ticket-link evidence |
 | Chart plans and daily reports | Some features require bridge | Updated bridge required |
 | Economic calendar | MT5 built-in | Forex Factory weekly calendar, advance reminders; no live actuals |

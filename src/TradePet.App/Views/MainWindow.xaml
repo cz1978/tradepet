@@ -1075,6 +1075,8 @@
                                         <TextBox Width="150" HorizontalAlignment="Left"
                                                  Text="{Binding GivebackLevelsText, UpdateSourceTrigger=PropertyChanged}" />
                                         <TextBlock Text="{l:Text Key=DayGivebackHint}" TextWrapping="Wrap" Style="{StaticResource MutedTextStyle}" Margin="0,7,0,16" />
+                                        <CheckBox Content="{l:Text Key=WatchEnabled}" IsChecked="{Binding MarketWatchEnabled}" />
+                                        <TextBlock Text="{Binding MarketDetails}" TextWrapping="Wrap" Style="{StaticResource MutedTextStyle}" Margin="0,5,0,12" />
                                         <CheckBox Content="{l:Text Key=DayBriefingEnabled}" IsChecked="{Binding DailyBriefingEnabled}" />
                                         <CheckBox Content="{l:Text Key=PetDailyReportArchive}" IsChecked="{Binding DailyReportEnabled}" />
                                         <CheckBox Content="{l:Text Key=PetDailyReportPopup}" IsChecked="{Binding DailyReportPopupEnabled}" IsEnabled="{Binding DailyReportEnabled}" />

@@ -12,6 +12,7 @@ public sealed partial class TradePetRuntime
         {
             await OnUiAsync(() =>
             {
+                if (trigger == CompanionTrigger.Idle && _viewModel.MarketPose is not null) return;
                 var passive = trigger is CompanionTrigger.Idle or CompanionTrigger.Hover or CompanionTrigger.Tap;
                 var busy = _petState.Current.ActiveAlertPriority is not null || _viewModel.IsAlertActionVisible ||
                     _viewModel.IsBubbleVisible || passive && (_entryReasonCard is not null || _quickReviewCard is not null || _behaviorActionCard is not null);

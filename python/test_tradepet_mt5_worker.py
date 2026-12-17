@@ -50,6 +50,12 @@ class FakeApi(ReadOnlyMt5Api):
     def positions(self):
         return self.positions_result
 
+    def watch_symbols(self):
+        return []
+
+    def watch_tick(self, symbol):
+        return None
+
     def orders(self):
         return self.orders_result
 
@@ -74,6 +80,40 @@ class FakeApi(ReadOnlyMt5Api):
 
 
 class WorkerTests(unittest.TestCase):
+    def test_flat_account_reads_current_m5_wick_and_adjusts_server_time(self):
+        api = FakeApi()
+        api.positions_result = ()
+        api.watch_symbols = lambda: ["XAUUSD.s"]
+        stamp = 1_800_000_007
+        api.watch_tick = lambda symbol: types.SimpleNamespace(time_msc=(stamp + 7200) * 1000, bid=103.0)
+        api.watch_rates = lambda symbol: [
+            dict(time=stamp - 7 + 7200 + i * 300, open=100, high=101, low=99, close=100)
+            for i in range(-59, 1)]
+        output = io.StringIO()
+        worker = TradePetMt5Worker("C:/terminal64.exe", api, JsonLineEmitter(output))
+        worker._set_server_utc_offset(7200)
+        with patch("tradepet_mt5_worker.time.time", return_value=stamp):
+            self.assertTrue(worker.emit_snapshot())
+        payload = json.loads(output.getvalue().splitlines()[0])["payload"]
+        self.assertEqual([], payload["positions"])
+        watch = payload["marketWatch"]
+        self.assertEqual("XAUUSD.s", watch["symbol"])
+        self.assertEqual([stamp - 7, 100, 103, 99, 103], watch["bars"][-1])
+        self.assertEqual(stamp, datetime.fromisoformat(watch["quotedAtUtc"].replace("Z", "+00:00")).timestamp())
+
+    def test_missing_watch_history_does_not_interrupt_positions(self):
+        api = FakeApi()
+        api.watch_symbols = lambda: ["XAUUSD.s"]
+        api.watch_tick = lambda symbol: types.SimpleNamespace(time_msc=1_800_000_007_000, bid=100.0)
+        output = io.StringIO()
+        worker = TradePetMt5Worker("C:/terminal64.exe", api, JsonLineEmitter(output))
+        with patch("tradepet_mt5_worker.time.time", return_value=1_800_000_007), \
+                patch.object(api, "watch_rates", side_effect=RuntimeError("syncing")):
+            self.assertTrue(worker.emit_snapshot())
+        payload = json.loads(output.getvalue().splitlines()[0])["payload"]
+        self.assertEqual(1, len(payload["positions"]))
+        self.assertNotIn("marketWatch", payload)
+
     @staticmethod
     def opening_deal():
         return types.SimpleNamespace(ticket=501, order=501, position_id=11, symbol="XAUUSD.s",

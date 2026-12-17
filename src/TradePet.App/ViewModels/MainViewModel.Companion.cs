@@ -13,7 +13,7 @@ public sealed partial class MainViewModel
 
     public bool PetTapResponseEnabled { get => _petTapResponseEnabled; set => SetProperty(ref _petTapResponseEnabled, value); }
     public bool PetCompletionFeedbackEnabled { get => _petCompletionFeedbackEnabled; set => SetProperty(ref _petCompletionFeedbackEnabled, value); }
-    public bool PetIdleAnimationsEnabled { get => _petIdleAnimationsEnabled; set => SetProperty(ref _petIdleAnimationsEnabled, value); }
+    public bool PetIdleAnimationsEnabled { get => _petIdleAnimationsEnabled; set { if (SetProperty(ref _petIdleAnimationsEnabled, value)) RaiseMarketPoseChanged(); } }
     public bool PetSoundEnabled { get => _petSoundEnabled; set => SetProperty(ref _petSoundEnabled, value); }
     public double PetSoundVolume { get => _petSoundVolume; set => SetProperty(ref _petSoundVolume, double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0.25); }
     public CompanionReaction? CompanionReaction { get => _companionReaction; set => SetProperty(ref _companionReaction, value); }

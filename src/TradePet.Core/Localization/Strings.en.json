@@ -1,5 +1,117 @@
 [
   {
+    "key": "WatchEnabled",
+    "source": "黄金盘中盯盘与重点提醒（空仓也生效）",
+    "english": "Watch gold and alert intrabar, even when flat",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchWaiting",
+    "source": "待报价",
+    "english": "Waiting",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchQuiet",
+    "source": "没啥行情",
+    "english": "Quiet",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchSqueeze",
+    "source": "可能要动了",
+    "english": "Squeeze",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchWatching",
+    "source": "开始动了",
+    "english": "Watch",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchFocus",
+    "source": "行情来了！",
+    "english": "In focus",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchFading",
+    "source": "开始乏力了",
+    "english": "Fading",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchOff",
+    "source": "黄金盯盘已关闭。",
+    "english": "Gold watch is off.",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchUnavailable",
+    "source": "等待黄金实时报价和 M5 历史。请确认终端行情报价中有 XAUUSD 或 GOLD。",
+    "english": "Waiting for a fresh gold quote and M5 history. Check for XAUUSD or GOLD in Market Watch.",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchCompressed",
+    "source": "压缩中",
+    "english": "Compressed",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchOpen",
+    "source": "未压缩",
+    "english": "Open",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchMomentum",
+    "source": "动能",
+    "english": "Momentum",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchHigh",
+    "source": "盘中突破前 20 根高点",
+    "english": "Crossed above the prior 20-bar high",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchLow",
+    "source": "盘中跌破前 20 根低点",
+    "english": "Crossed below the prior 20-bar low",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchRelease",
+    "source": "盘中解除压缩",
+    "english": "Intrabar squeeze release",
+    "template": false,
+    "preserve": []
+  },
+  {
+    "key": "WatchQuote",
+    "source": "最新报价",
+    "english": "Latest quote",
+    "template": false,
+    "preserve": []
+  },
+  {
     "key": "DayCenter",
     "source": "交易日概览",
     "english": "Trading day",

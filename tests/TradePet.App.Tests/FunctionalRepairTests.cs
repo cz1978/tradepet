@@ -8,6 +8,7 @@ using TradePet.Core.Domain;
 using TradePet.Core.Pet;
 using TradePet.Core.Protocol;
 using TradePet.Core.Session;
+using TradePet.Core.Trading;
 using TradePet.Core.Review;
 using TradePet.Infrastructure.Persistence;
 using TradePet.Infrastructure.Mt5;
@@ -17,6 +18,99 @@ namespace TradePet.App.Tests;
 
 public sealed class FunctionalRepairTests
 {
+    [Fact]
+    public void MarketPose_TracksAllPhasesWithoutRestartOnPriceChangesAndYieldsToOtherBubbles()
+    {
+        var vm = new MainViewModel(new Scheduler());
+        var changes = 0;
+        vm.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(MainViewModel.MarketPose)) changes++; };
+        foreach (var phase in Enum.GetValues<MarketPhase>())
+        {
+            var pulse = new MarketPulse("XAUUSD.s", phase, 100, 101, 99, 2, 0, false, MarketEvent.None, 101, 99);
+            vm.SetMarketPulse(pulse);
+            Assert.Equal(phase, vm.MarketPose);
+            var before = changes;
+            vm.SetMarketPulse(pulse with { Price = 100.1 });
+            Assert.Equal(before, changes);
+        }
+        vm.IsBubbleVisible = true;
+        Assert.Null(vm.MarketPose);
+        var notices = 0;
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(MainViewModel.IsMarketNotice) && vm.IsMarketNotice) notices++;
+        };
+        vm.IsMarketNotice = true;
+        vm.IsMarketNotice = true;
+        Assert.Equal(2, notices);
+        Assert.Equal(MarketPhase.Focus, vm.MarketPose);
+        vm.PetIdleAnimationsEnabled = false;
+        Assert.Null(vm.MarketPose);
+        vm.PetIdleAnimationsEnabled = true;
+        vm.IsFocusMode = true;
+        Assert.Null(vm.MarketPose);
+        vm.IsFocusMode = false;
+        vm.SetMarketPulse(null);
+        Assert.Null(vm.MarketPose);
+    }
+
+    [Fact]
+    public async Task MarketWatch_PreservesRiskAlertAndDeliversFreshBreakAfterAcknowledgement()
+    {
+        var clock = new Clock { Now = new DateTimeOffset(2026, 12, 17, 8, 0, 2, TimeSpan.Zero) };
+        await using var fixture = await Fixture.CreateAsync(clock);
+        var bars = Enumerable.Range(-39, 40).Select(i =>
+            new WatchBar(clock.Now.ToUnixTimeSeconds() - 2 + i * 300, 100, 101, 99, 100)).ToArray();
+        var frame = new WatchFrame("XAUUSD.s", clock.Now, bars);
+        await fixture.CallAsync("ObserveMarketAsync", frame);
+        var alert = new CombinedAlert("watch-risk", AlertPriority.Critical, "Risk", [], clock.Now);
+        await fixture.CallAsync("ShowAlertAsync", alert, PetSignal.Risk, null!, null!, false, true);
+        bars[^1] = bars[^1] with { Low = 98 };
+        await fixture.CallAsync("ObserveMarketAsync", frame);
+        Assert.Equal("Risk", fixture.ViewModel.BubbleHeadline);
+        Assert.Equal(PetActivity.Failed, fixture.ViewModel.PetActivity);
+        Assert.Null(fixture.ViewModel.MarketPose);
+        fixture.Call("AcknowledgeAlert");
+        await fixture.CallAsync("ObserveMarketAsync", frame);
+        Assert.True(fixture.ViewModel.IsMarketNotice);
+        Assert.Contains("99", fixture.ViewModel.BubbleDetails);
+    }
+
+    [Fact]
+    public async Task MarketWatch_FlatAccountShowsIntrabarAlertAndDisconnectClearsIt()
+    {
+        var clock = new Clock { Now = new DateTimeOffset(2026, 12, 17, 8, 0, 2, TimeSpan.Zero) };
+        await using var fixture = await Fixture.CreateAsync(clock);
+        var bars = Enumerable.Range(-59, 60).Select(i =>
+            new WatchBar(clock.Now.ToUnixTimeSeconds() - 2 + i * 300, 100, 101, 99, 100)).ToArray();
+        var batch = new Mt5SnapshotBatch(fixture.Account, [], [], 0, [],
+            MarketWatch: new WatchFrame("XAUUSD.s", clock.Now, bars));
+        await fixture.CallAsync("HandleSnapshotAsync", batch);
+        Assert.Equal(PetActivity.Waiting, fixture.ViewModel.PetActivity);
+        Assert.Contains("XAUUSD.s", fixture.ViewModel.MarketDetails);
+        Assert.False(fixture.ViewModel.IsMarketNotice);
+        bars[^1] = bars[^1] with { High = 102, Close = 102 };
+        await fixture.CallAsync("HandleSnapshotAsync", batch);
+        var version = fixture.Get<long>("_alertVersion");
+        Assert.True(fixture.ViewModel.IsMarketNotice);
+        Assert.Equal(PetActivity.Jumping, fixture.ViewModel.PetActivity);
+        Assert.Contains("101", fixture.ViewModel.BubbleDetails);
+        Assert.Contains("XAUUSD.s", fixture.ViewModel.BubbleHeadline);
+        await fixture.CallAsync("HandleSnapshotAsync", batch);
+        Assert.Equal(version, fixture.Get<long>("_alertVersion"));
+        await fixture.ConnectAsync(false);
+        Assert.False(fixture.ViewModel.IsMarketNotice);
+        Assert.DoesNotContain("XAUUSD.s", fixture.ViewModel.MarketDetails);
+        await fixture.ConnectAsync(true);
+        await fixture.CallAsync("HandleSnapshotAsync", batch);
+        Assert.False(fixture.ViewModel.IsMarketNotice);
+        fixture.ViewModel.MarketWatchEnabled = false;
+        bars[^1] = bars[^1] with { Low = 98 };
+        await fixture.CallAsync("HandleSnapshotAsync", batch);
+        Assert.False(fixture.ViewModel.IsMarketNotice);
+        Assert.False(fixture.ViewModel.MarketBadgeVisible);
+    }
+
     [Fact]
     public async Task Briefing_UsesLastCompletedReviewAcrossWeekendAndPersistsOncePerServerDay()
     {

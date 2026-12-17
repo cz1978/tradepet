@@ -23,6 +23,11 @@ public sealed partial class TradePetRuntime
             UiText.Get(stale ? "FunctionalStale" : "FunctionalFresh"),
             UiText.Translate(_viewModel.BridgeText),
             UiText.Get(_hasInitialDeals ? "FunctionalHistoryReady" : "FunctionalHistoryPending"), initial, positions.Length);
-        return OnUiAsync(() => { _viewModel.PortfolioRiskText = riskText; _viewModel.DataHealthText = health; });
+        return OnUiAsync(() =>
+        {
+            if (stale) _viewModel.SetMarketPulse(null);
+            _viewModel.PortfolioRiskText = riskText;
+            _viewModel.DataHealthText = health;
+        });
     }
 }

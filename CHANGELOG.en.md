@@ -2,6 +2,13 @@
 
 English | [简体中文](CHANGELOG.md)
 
+## 1.3.0 — 2026-12-17
+
+- **Watch gold even when flat.** TradePet reads XAUUSD or GOLD quotes from the local MT5 or MT4 terminal, including common broker suffixes. No additional data key is needed. Stale quotes or insufficient history show “Waiting”.
+- **Intrabar alerts.** TradePet checks for breaks of the previous 20 completed M5 highs or lows and for a Bollinger Band squeeze release from the Keltner Channel. Each direction and release can trigger once per candle. Risk alerts take priority.
+- **Five states and 15 animations.** Each state rotates through three actions. Hover over XAU for the symbol, quote, channel, ATR and momentum.
+- **Upgrade.** MT4 users must update and reattach the read-only bridge. MT5 users upgrading from 1.2.0 can keep their existing bridge.
+
 ## 1.2.0 — 2026-12-14
 
 - **Daily briefing** shows a bubble after the first successful connection of each trading server day. Right-click the pet to see today’s plan, active goals, upcoming high-impact events and behavior warnings from the previous seven server days. Automatic briefings can be disabled in settings.

@@ -171,12 +171,12 @@ public sealed partial class TradePetRuntime
         catch (Exception ex) when (ex is not OperationCanceledException) { AppLog.Write($"Alert list refresh failed: {ex}"); }
     }
 
-    private async Task ShowInformationReminderAsync(string headline, string details, TimeSpan duration)
+    private async Task ShowInformationReminderAsync(string headline, string details, TimeSpan duration, bool marketNotice = false)
     {
         if (_petState.Current.ActiveAlertPriority is not null) return;
         var key = _account?.Scope.AccountKey;
         var date = _serverDate;
-        await ShowSpeechAsync(headline, details, duration);
+        await ShowSpeechAsync(headline, details, duration, marketNotice: marketNotice);
         if (key is null || !_persistenceAvailable || !_serverDateAuthoritative) return;
         var fact = new RuleFact(RuleFactKind.Alert, AlertPriority.Informational, 0, headline, details);
         var alert = new CombinedAlert($"notice:{Guid.NewGuid():N}", fact.Priority, headline, [fact], _timeProvider.GetUtcNow());

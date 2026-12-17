@@ -8,7 +8,8 @@ namespace TradePet.Infrastructure.Mt5;
 public sealed record Mt5WorkerOptions(
     string PythonExecutable,
     string WorkerScriptPath,
-    string TerminalPath);
+    string TerminalPath,
+    bool MarketWatchEnabled = true);
 
 public sealed class Mt5WorkerClient : ITradingWorkerClient
 {
@@ -28,10 +29,12 @@ public sealed class Mt5WorkerClient : ITradingWorkerClient
     private long _sequence;
     private long _lastMessageAtUtcTicks;
     private bool _disposed;
+    private volatile bool _marketWatchEnabled;
 
     public Mt5WorkerClient(Mt5WorkerOptions options)
     {
         _options = options;
+        _marketWatchEnabled = options.MarketWatchEnabled;
     }
 
     public ChannelReader<ProtocolEnvelope> Events => _events.Reader;
@@ -85,6 +88,17 @@ public sealed class Mt5WorkerClient : ITradingWorkerClient
 
     public Task RequestSnapshotAsync(CancellationToken cancellationToken = default) =>
         SendCommandAsync("request_snapshot", new { }, cancellationToken);
+
+    public async Task SetMarketWatchAsync(bool enabled, CancellationToken cancellationToken)
+    {
+        if (_marketWatchEnabled == enabled) return;
+        _marketWatchEnabled = enabled;
+        try { await SendCommandAsync("market_watch", new { enabled }, cancellationToken); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            DiagnosticReceived?.Invoke("Market watch preferences will apply on collector restart.");
+        }
+    }
 
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
@@ -146,6 +160,7 @@ public sealed class Mt5WorkerClient : ITradingWorkerClient
         startInfo.ArgumentList.Add(_options.WorkerScriptPath);
         startInfo.ArgumentList.Add("--terminal-path");
         startInfo.ArgumentList.Add(_options.TerminalPath);
+        if (!_marketWatchEnabled) startInfo.ArgumentList.Add("--no-market-watch");
         startInfo.Environment["PYTHONUTF8"] = "1";
         startInfo.Environment["PYTHONUNBUFFERED"] = "1";
 

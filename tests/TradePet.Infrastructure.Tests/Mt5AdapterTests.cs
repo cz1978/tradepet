@@ -10,6 +10,30 @@ namespace TradePet.Infrastructure.Tests;
 public sealed class Mt5AdapterTests
 {
     [Fact]
+    public void MarketWatch_DecodesM5RowsAndIsolatesMalformedOptionalData()
+    {
+        var time = new DateTimeOffset(2026, 12, 17, 8, 0, 0, TimeSpan.Zero);
+        Mt5SnapshotBatch Read(object rows) => Mt5PayloadMapper.MapSnapshot(
+            ProtocolEnvelope.Create("test", 1, "snapshot", new
+            {
+                capturedAtUtc = time, serverUtcOffsetSeconds = 0,
+                account = new { server = "Broker", login = 1L, currency = "USD", marginMode = 2 },
+                balance = 1000m, equity = 1000m, floatingPnl = 0m,
+                positions = Array.Empty<object>(), orders = Array.Empty<object>(),
+                marketWatch = new { symbol = "XAUUSD.s", quotedAtUtc = time, bars = rows }
+            }));
+        var bars = Enumerable.Range(-39, 40).Select(i =>
+            new object[] { time.ToUnixTimeSeconds() + 300 * i, 100, 101, 99, 100.25 }).ToArray();
+        var frame = Read(bars).MarketWatch!;
+        Assert.Equal(time, frame.QuotedAt);
+        Assert.Equal(100.25, frame.Bars[^1].Close);
+        bars[^1][4] = "bad quote";
+        var invalid = Read(bars);
+        Assert.Null(invalid.MarketWatch);
+        Assert.Equal(1000m, invalid.Account.Balance);
+    }
+
+    [Fact]
     public void ProtocolParser_AcceptsCurrentEnvelopeAndRejectsFutureVersion()
     {
         var envelope = ProtocolEnvelope.Create("python-test", 1, "hello", new { workerVersion = "0.1" });

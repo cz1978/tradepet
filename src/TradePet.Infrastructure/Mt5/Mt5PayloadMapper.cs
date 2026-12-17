@@ -1,5 +1,7 @@
 using TradePet.Core.Domain;
 using TradePet.Core.Protocol;
+using TradePet.Core.Trading;
+using System.Text.Json;
 
 namespace TradePet.Infrastructure.Mt5;
 
@@ -9,7 +11,8 @@ public sealed record Mt5SnapshotBatch(
     IReadOnlyList<OrderSnapshot> Orders,
     int? ServerUtcOffsetSeconds,
     IReadOnlyList<SymbolSpecification> SymbolSpecifications,
-    bool SupportsOrderHistory = false);
+    bool SupportsOrderHistory = false,
+    WatchFrame? MarketWatch = null);
 
 public sealed record Mt5HistoryProgress(
     int RangeYear,
@@ -85,7 +88,30 @@ public static class Mt5PayloadMapper
             ? offset.GetInt32()
             : null;
         return new Mt5SnapshotBatch(account, positions, orders, serverUtcOffsetSeconds, MapSymbolSpecifications(payload),
-            payload.TryGetProperty("historyAvailable", out var history) && history.GetBoolean());
+            payload.TryGetProperty("historyAvailable", out var history) && history.GetBoolean(), MapWatch(payload));
+    }
+
+    // Optional in both transports. An invalid quote must never discard the account snapshot.
+    private static WatchFrame? MapWatch(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("marketWatch", out var watch) || watch.ValueKind != JsonValueKind.Object ||
+            !watch.TryGetProperty("symbol", out var symbol) || symbol.ValueKind != JsonValueKind.String ||
+            !watch.TryGetProperty("quotedAtUtc", out var time) || time.ValueKind != JsonValueKind.String ||
+            !time.TryGetDateTimeOffset(out var quotedAt) ||
+            !watch.TryGetProperty("bars", out var data) || data.ValueKind != JsonValueKind.Array ||
+            data.GetArrayLength() is < 40 or > 256) return null;
+        var bars = new WatchBar[data.GetArrayLength()];
+        var index = 0;
+        foreach (var row in data.EnumerateArray())
+        {
+            if (row.ValueKind != JsonValueKind.Array || row.GetArrayLength() != 5 ||
+                row.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.Number) ||
+                !row[0].TryGetInt64(out var start) || !row[1].TryGetDouble(out var open) ||
+                !row[2].TryGetDouble(out var high) || !row[3].TryGetDouble(out var low) ||
+                !row[4].TryGetDouble(out var close)) return null;
+            bars[index++] = new(start, open, high, low, close);
+        }
+        return new(symbol.GetString()!, quotedAt, bars);
     }
 
     public static IReadOnlyList<DealRecord> MapDeals(ProtocolEnvelope envelope)

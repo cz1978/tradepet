@@ -6,11 +6,55 @@ using SkiaSharp;
 using SkiaSharp.Views.Desktop;
 using SkiaSharp.Views.WPF;
 using TradePet.Core.Domain;
+using TradePet.Core.Trading;
 
 namespace TradePet.App.Controls;
 
 public sealed partial class PetSpriteControl : System.Windows.Controls.UserControl, IDisposable
 {
+    public static readonly DependencyProperty MarketPoseProperty = DependencyProperty.Register(
+        nameof(MarketPose), typeof(MarketPhase?), typeof(PetSpriteControl),
+        new PropertyMetadata(null, OnMarketPoseChanged));
+
+    private SKBitmap? _marketAtlas;
+    private SKBitmap? _dailyAtlas;
+    private SKBitmap? _activeAtlas;
+    private readonly Dictionary<MarketPhase, int> _nextClip = new();
+    private int _firstClip;
+    private readonly System.Diagnostics.Stopwatch _marketClock = new();
+    public MarketPhase? MarketPose
+    {
+        get => (MarketPhase?)GetValue(MarketPoseProperty);
+        set => SetValue(MarketPoseProperty, value);
+    }
+
+    private static void OnMarketPoseChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        var pet = (PetSpriteControl)sender;
+        if (args.OldValue is MarketPhase previous)
+        {
+            var playing = MarketSpriteAnimation.SelectClip(previous, pet._marketClock.ElapsedMilliseconds, pet._firstClip);
+            pet._nextClip[previous] = (playing.Sheet + 1) % 3;
+        }
+        if (args.NewValue is null) pet._marketClock.Reset();
+        else
+        {
+            pet._firstClip = pet._nextClip.GetValueOrDefault((MarketPhase)args.NewValue);
+            pet._marketClock.Restart();
+        }
+        pet.ResetAnimation();
+    }
+
+    private bool ShowMarketPose => _ambientAnimationEnabled && _marketAtlas is not null && MarketPose.HasValue;
+    public void RestartMarketCall()
+    {
+        if (!ShowMarketPose || MarketPose != MarketPhase.Focus) return;
+        _marketClock.Restart();
+        _surface.InvalidateVisual();
+    }
+
+    private TimeSpan MarketInterval => TimeSpan.FromMilliseconds(MarketPose == MarketPhase.Focus ? 33 : 65);
+
     public static readonly DependencyProperty ActivityProperty = DependencyProperty.Register(
         nameof(Activity),
         typeof(PetActivity),
@@ -92,6 +136,11 @@ public sealed partial class PetSpriteControl : System.Windows.Controls.UserContr
         _timer.Stop();
         _surface.PaintSurface -= PaintSurface;
         _atlas?.Dispose();
+        _marketAtlas?.Dispose();
+        _dailyAtlas?.Dispose();
+        _activeAtlas?.Dispose();
+        _dailyAtlas = _activeAtlas = null;
+        _marketAtlas = null;
     }
 
     private static void OnActivityChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs eventArgs)
@@ -136,13 +185,22 @@ public sealed partial class PetSpriteControl : System.Windows.Controls.UserContr
 
         _atlas?.Dispose();
         _atlas = replacement;
+        void LoadSheet(ref SKBitmap? sheet, string filename)
+        {
+            sheet?.Dispose();
+            var file = Path.Combine(Path.GetDirectoryName(path)!, filename);
+            sheet = File.Exists(file) ? SKBitmap.Decode(file) : null;
+        }
+        LoadSheet(ref _marketAtlas, "market.png");
+        LoadSheet(ref _dailyAtlas, "market-daily.png");
+        LoadSheet(ref _activeAtlas, "market-active.png");
         _surface.InvalidateVisual();
     }
 
     private void ResetAnimation()
     {
         _frameIndex = 0;
-        _timer.Interval = GetFrameDuration(GetAnimation(Activity).Durations[0]);
+        _timer.Interval = ShowMarketPose ? MarketInterval : GetFrameDuration(GetAnimation(Activity).Durations[0]);
         UpdateAnimationTimer();
         _surface.InvalidateVisual();
     }
@@ -150,6 +208,12 @@ public sealed partial class PetSpriteControl : System.Windows.Controls.UserContr
     private void AdvanceFrame()
     {
         if (AdvanceCompanionFrame()) return;
+        if (ShowMarketPose)
+        {
+            _timer.Interval = MarketInterval;
+            _surface.InvalidateVisual();
+            return;
+        }
         var animation = GetAnimation(Activity);
         _frameIndex = (_frameIndex + 1) % animation.Durations.Length;
         _timer.Interval = GetFrameDuration(animation.Durations[_frameIndex]);
@@ -169,6 +233,12 @@ public sealed partial class PetSpriteControl : System.Windows.Controls.UserContr
         }
 
         if (PaintCompanionReaction(canvas, eventArgs.Info.Width, eventArgs.Info.Height)) return;
+        if (ShowMarketPose && MarketPose is { } phase)
+        {
+            MarketSpriteAnimation.Paint(canvas, _marketAtlas!, eventArgs.Info.Width, eventArgs.Info.Height,
+                phase, _marketClock.ElapsedMilliseconds, _dailyAtlas, _activeAtlas, _firstClip);
+            return;
+        }
         var animation = GetAnimation(_ambientAnimationEnabled || HasFunctionalAnimation ? Activity : PetActivity.Idle);
         var frameIndex = _ambientAnimationEnabled || HasFunctionalAnimation ? _frameIndex : 0;
         var source = new SKRect(

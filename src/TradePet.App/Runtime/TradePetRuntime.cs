@@ -438,7 +438,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             return;
         }
 
-        var mt5Worker = new Mt5WorkerClient(new Mt5WorkerOptions(paths.PythonExecutable, paths.WorkerScript, _terminal.TerminalPath));
+        var mt5Worker = new Mt5WorkerClient(new Mt5WorkerOptions(paths.PythonExecutable, paths.WorkerScript,
+            _terminal.TerminalPath, _viewModel.MarketWatchEnabled));
         mt5Worker.DiagnosticReceived += message => UpdateWorkerDiagnostic(message, paths.PythonSetupScript);
         _worker = mt5Worker;
         StartBackgroundTask("MT5 采集进程", _worker.RunAsync);
@@ -687,6 +688,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         _savedLossZoneTolerance = _viewModel.LossZoneTolerance;
         _floatingLossPolicy = _viewModel.GetFloatingLossPolicy();
         var desktop = CaptureDesktopSettings(_setupVersion);
+        if (_worker is Mt5WorkerClient mt5)
+            await mt5.SetMarketWatchAsync(desktop.MarketWatchEnabled, _cancellation.Token);
         var settingsPersisted = await TryPersistLiveAsync(
             () => _database.SaveSettingAsync(GlobalScope, DesktopSettingKey, desktop, _cancellation.Token),
             "保存桌宠设置");
@@ -851,7 +854,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.PetIdleAnimationsEnabled,
             _viewModel.PetSoundEnabled,
             _viewModel.PetSoundVolume,
-            _viewModel.DailyBriefingEnabled);
+            _viewModel.DailyBriefingEnabled,
+            _viewModel.MarketWatchEnabled);
 
     private async Task SaveCompanionPreferencesCoreAsync()
     {
@@ -1247,6 +1251,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
 
     private async Task HandleConnectionAsync(ProtocolEnvelope envelope)
     {
+        await ResetMarketWatchAsync();
         var connected = envelope.Payload.TryGetProperty("connected", out var connectedValue) && connectedValue.GetBoolean();
         if (!connected)
         {
@@ -1316,6 +1321,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.ReviewWorkspace.ServerUtcOffsetSeconds = _serverUtcOffsetSeconds;
         });
         var accountChanged = _account?.Scope.AccountKey != batch.Account.Scope.AccountKey;
+        if (accountChanged) await ResetMarketWatchAsync();
         var suppressFloatingLossNotification =
             _suppressNextFloatingLossNotification || accountChanged || !_hasInitialSnapshot ||
             _workerSessionPhase != WorkerSessionPhase.Live;
@@ -1471,6 +1477,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             if (batch.ServerUtcOffsetSeconds is not null)
                 await EvaluateMissingStopLossRemindersAsync(batch.Account.CapturedAtUtc);
             _suppressNextFloatingLossNotification = false;
+            await ObserveMarketAsync(batch.MarketWatch);
             return;
         }
         if (_serverDateAuthoritative)
@@ -1484,6 +1491,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             await EvaluateFloatingLossAlertsAsync(batch.Account, suppressNotification: true);
         }
         _suppressNextFloatingLossNotification = false;
+        await ObserveMarketAsync(batch.MarketWatch);
     }
 
     private async Task HandleDealsAsync(Mt5DealBatch batch)
@@ -5858,6 +5866,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.SetBubbleLossZone(lossZone, currentPrice, zoneAttempts);
             _viewModel.IsBubbleVisible = true;
             _viewModel.IsAlertActionVisible = true;
+            _viewModel.IsMarketNotice = false;
             _viewModel.CanMuteCurrentAlert = tradeIdentity is not null || floatingLossThreshold is not null;
             _viewModel.MuteCurrentAlertText = floatingLossThreshold is not null ? "本轮静音" : "本笔静音";
             _viewModel.RiskText = bubbleHeadline;
@@ -5963,7 +5972,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         TimeSpan duration,
         LossZoneState? lossZone = null,
         decimal? currentPrice = null,
-        PetActivity? activity = null)
+        PetActivity? activity = null,
+        bool marketNotice = false)
     {
         if (_petState.Current.ActiveAlertPriority is not null)
         {
@@ -5982,6 +5992,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.BubbleDetails = details;
             _viewModel.SetBubbleLossZone(lossZone, currentPrice, zoneAttempts);
             _viewModel.IsBubbleVisible = true;
+            _viewModel.IsMarketNotice = marketNotice;
             _viewModel.IsAlertActionVisible = false;
             _viewModel.CanMuteCurrentAlert = false;
             _viewModel.PetActivity = activity ?? _petState.Current.Activity;
@@ -7081,6 +7092,7 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
             _viewModel.DailyReportEnabled = settings.DailyReportEnabled;
             _viewModel.DailyReportPopupEnabled = settings.DailyReportPopupEnabled;
             _viewModel.DailyBriefingEnabled = settings.DailyBriefingEnabled;
+            _viewModel.MarketWatchEnabled = settings.MarketWatchEnabled;
             _viewModel.QuickReviewPromptEnabled = settings.QuickReviewPromptEnabled;
             _viewModel.EntryReasonPromptEnabled = settings.EntryReasonPromptEnabled;
             _viewModel.PetTapResponseEnabled = settings.PetTapResponseEnabled;
@@ -7438,7 +7450,8 @@ public sealed partial class TradePetRuntime : IAsyncDisposable
         bool PetIdleAnimationsEnabled = true,
         bool PetSoundEnabled = false,
         double PetSoundVolume = 0.25,
-        bool DailyBriefingEnabled = true);
+        bool DailyBriefingEnabled = true,
+        bool MarketWatchEnabled = true);
 
     private sealed record BehaviorReviewEditCommand(
         string AccountKey,

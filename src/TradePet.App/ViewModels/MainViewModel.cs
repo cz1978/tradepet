@@ -361,7 +361,16 @@ public sealed partial class MainViewModel : ObservableObject
     public bool DailyBriefingEnabled { get => _dailyBriefingEnabled; set => SetProperty(ref _dailyBriefingEnabled, value); }
     public bool IsPlanRecording { get => _isPlanRecording; set => SetProperty(ref _isPlanRecording, value); }
     public string PlanRecordingText => IsPlanRecording ? "结束记录图表标记" : "开始记录图表标记";
-    public bool IsFocusMode { get => _isFocusMode; set { if (SetProperty(ref _isFocusMode, value)) RaisePropertyChanged(nameof(FocusModeMenuText)); } }
+    public bool IsFocusMode
+    {
+        get => _isFocusMode;
+        set
+        {
+            if (!SetProperty(ref _isFocusMode, value)) return;
+            RaisePropertyChanged(nameof(FocusModeMenuText));
+            RaiseMarketPoseChanged();
+        }
+    }
     public string FocusModeMenuText => IsFocusMode ? "恢复日常陪伴" : "安静陪我";
     public bool ConsoleGuideCompleted { get; set; }
     public bool IsTopmost { get => _isTopmost; set => SetProperty(ref _isTopmost, value); }
@@ -384,8 +393,17 @@ public sealed partial class MainViewModel : ObservableObject
     public string DailyReportTimeText { get => _dailyReportTimeText; set => SetProperty(ref _dailyReportTimeText, value); }
     public double PetOpacity { get => _petOpacity; set => SetProperty(ref _petOpacity, Math.Clamp(value, 0.25, 1.0)); }
     public double PetScale { get => _petScale; set => SetProperty(ref _petScale, Math.Clamp(value, 0.4, 1.5)); }
-    public PetActivity PetActivity { get => _petActivity; set => SetProperty(ref _petActivity, value); }
-    public bool IsBubbleVisible { get => _isBubbleVisible; set => SetProperty(ref _isBubbleVisible, value); }
+    public PetActivity PetActivity { get => MarketActivity ?? _petActivity; set => SetProperty(ref _petActivity, value); }
+    public bool IsBubbleVisible
+    {
+        get => _isBubbleVisible;
+        set
+        {
+            if (!SetProperty(ref _isBubbleVisible, value)) return;
+            if (!value) IsMarketNotice = false;
+            RaiseMarketPoseChanged();
+        }
+    }
     public string BubbleHeadline { get => _bubbleHeadline; set => SetProperty(ref _bubbleHeadline, value); }
     public string BubbleDetails { get => _bubbleDetails; set => SetProperty(ref _bubbleDetails, value); }
     public bool IsBubbleLossZoneVisible { get => _isBubbleLossZoneVisible; set => SetProperty(ref _isBubbleLossZoneVisible, value); }

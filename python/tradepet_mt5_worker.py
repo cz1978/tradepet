@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import queue
 import sys
 import threading
@@ -20,6 +21,11 @@ from tradepet_mt5_connection import ExistingTerminalApi
 
 PROTOCOL_VERSION = "1.0"
 WORKER_VERSION = "0.1.0"
+
+
+def is_gold(symbol: str) -> bool:
+    name = symbol.upper()
+    return "XAUUSD" in name or name == "GOLD" or name.startswith(("GOLD.", "GOLD_", "GOLD-"))
 
 
 def utc_now() -> datetime:
@@ -70,6 +76,16 @@ class ReadOnlyMt5Api(ExistingTerminalApi):
 
     def symbol_info(self, symbol: str) -> Any:
         return mt5.symbol_info(symbol)
+
+    def watch_symbols(self) -> list[str]:
+        return [s.name for s in mt5.symbols_get(group="*XAUUSD*,*GOLD*") or ()
+                if s.visible and is_gold(s.name)]
+
+    def watch_tick(self, symbol: str) -> Any:
+        return mt5.symbol_info_tick(symbol)
+
+    def watch_rates(self, symbol: str) -> Any:
+        return mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M5, 0, 100)
 
     def calculate_profit(
         self,
@@ -159,6 +175,10 @@ class TradePetMt5Worker:
         self._server_utc_offset_seconds = 0
         self._symbol_specifications: dict[str, dict[str, Any]] = {}
         self._position_history_cache: dict[int, tuple[tuple[Any, ...], float]] = {}
+        self._watch_symbols: list[str] = []
+        self.watch_enabled = True
+        self._watch_scan_at = 0.0
+        self._watch_retry_at = 0.0
 
     def enqueue_command(self, command: WorkerCommand) -> None:
         self._commands.put(command)
@@ -200,6 +220,7 @@ class TradePetMt5Worker:
         if self._connected:
             self._api.shutdown()
         self._connected = False
+        self._watch_scan_at = self._watch_retry_at = 0.0
         self._position_history_cache.clear()
 
     def emit_hello(self) -> None:
@@ -257,9 +278,51 @@ class TradePetMt5Worker:
                 str(getattr(item, "symbol", "")) for item in (*positions, *orders)
             ),
         }
+        now = time.monotonic()
+        if self.watch_enabled and now >= self._watch_retry_at:
+            try:
+                watch = self._market_watch(positions, now)
+                if watch:
+                    payload["marketWatch"] = watch
+                else:
+                    self._watch_retry_at = now + 1
+            except Exception:
+                # History synchronization is optional. Keep positions and alerts live.
+                self._watch_retry_at = now + 2
         self._emitter.emit("snapshot", payload, self._account_key)
         self._emit_open_position_history(positions)
         return True
+
+    def _market_watch(self, positions: tuple[Any, ...], now: float) -> dict[str, Any] | None:
+        if now >= self._watch_scan_at:
+            self._watch_symbols = sorted(self._api.watch_symbols(),
+                                         key=lambda s: (s.upper() != "XAUUSD", len(s), s))
+            self._watch_scan_at = now + (30 if self._watch_symbols else 5)
+        held = [p.symbol for p in positions if is_gold(p.symbol)]
+        offset = self._server_utc_offset_seconds
+        for symbol in dict.fromkeys(held + self._watch_symbols):
+            tick = self._api.watch_tick(symbol)
+            if not tick or not math.isfinite(tick.bid) or tick.bid <= 0:
+                continue
+            stamp = tick.time_msc / 1000 - offset
+            if not -5 <= time.time() - stamp <= 30:
+                continue
+            rates = self._api.watch_rates(symbol)
+            if rates is None or len(rates) < 40:
+                continue
+            bars = [[int(r["time"]) - offset, float(r["open"]), float(r["high"]),
+                     float(r["low"]), float(r["close"])] for r in rates]
+            if not all(math.isfinite(v) for bar in bars for v in bar[1:]):
+                continue
+            last = bars[-1]
+            if not 0 <= stamp - last[0] < 300:
+                continue
+            last[2] = max(last[2], tick.bid)
+            last[3] = min(last[3], tick.bid)
+            last[4] = float(tick.bid)
+            return {"symbol": symbol, "quotedAtUtc": self._utc_from_mt5_milliseconds(tick.time_msc),
+                    "bars": bars}
+        return None
 
     def emit_new_deals(self) -> bool:
         end = utc_now() + timedelta(seconds=1)
@@ -298,6 +361,9 @@ class TradePetMt5Worker:
                 return 0
             if command is not None:
                 self._apply_time_context(command.payload)
+                if command.kind == "market_watch":
+                    self.watch_enabled = command.payload.get("enabled") is True
+                    self._watch_scan_at = self._watch_retry_at = 0.0
 
             if not self._connected:
                 if self.connect():
@@ -526,6 +592,7 @@ class TradePetMt5Worker:
     def _activate_account(self, account_key: str) -> bool:
         changed = self._account_key is not None and self._account_key != account_key
         if changed:
+            self._watch_scan_at = self._watch_retry_at = 0.0
             self._seen_deal_tickets.clear()
             self._position_history_cache.clear()
             self._clear_history_queue()
@@ -703,12 +770,14 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="TradePet read-only MT5 worker")
     parser.add_argument("--terminal-path", required=True)
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--no-market-watch", action="store_true")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
     worker = TradePetMt5Worker(args.terminal_path, ReadOnlyMt5Api(), JsonLineEmitter())
+    worker.watch_enabled = not args.no_market_watch
     if args.once:
         return worker.run_once()
     threading.Thread(target=command_reader, args=(worker,), daemon=True).start()

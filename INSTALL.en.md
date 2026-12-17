@@ -2,11 +2,11 @@
 
 English | [简体中文](INSTALL.md)
 
-For **1.2.0 / Windows 10 or 11 x64**. Supports MT5 and MT4, including archived MT4 orders, evidence-based partial-close grouping and actual-quote replay. TradePet does not place, close or modify orders.
+For **1.3.0 / Windows 10 or 11 x64**. Supports MT5 and MT4, including archived MT4 orders, evidence-based partial-close grouping and actual-quote replay. TradePet does not place, close or modify orders.
 
-`1.2.0` adds a daily briefing and an alert center. Carry forward the last completed review’s action and set up to three profit giveback thresholds per account. The Windows package includes .NET, Python, read-only MT4 and MT5 bridges and bilingual documentation.
+`1.3.0` watches gold even when you have no open positions. The pet uses 15 animations across five market states and alerts you to breakouts and squeeze releases before the M5 candle closes.
 
-`rc.5` and earlier require manual Python setup; the complete `1.2.0` portable package is recommended.
+`rc.5` and earlier require manual Python setup; the complete `1.3.0` portable package is recommended.
 
 ## Illustrated quick setup
 
@@ -18,9 +18,9 @@ For **1.2.0 / Windows 10 or 11 x64**. Supports MT5 and MT4, including archived M
 
 ## Download and launch
 
-1. Open [GitHub Releases](https://github.com/cz1978/tradepet/releases/tag/v1.2.0).
-2. Download `TradePet-1.2.0-win-x64.zip` under Assets. Source code archives are for development, not runnable installers.
-3. Extract the **entire ZIP**, for example to `D:\Apps\TradePet-1.2.0`.
+1. Open [GitHub Releases](https://github.com/cz1978/tradepet/releases/tag/v1.3.0).
+2. Download `TradePet-1.3.0-win-x64.zip` under Assets. Source code archives are for development, not runnable installers.
+3. Extract the **entire ZIP**, for example to `D:\Apps\TradePet-1.3.0`.
 4. Run `TradePet.exe` and follow the four-step wizard. Do not run inside the ZIP or copy only the EXE.
 
 Use `TradePet.exe --review` to open Review analysis directly. Exit any older running instance from its tray menu first.
@@ -30,7 +30,7 @@ Use `TradePet.exe --review` to open Review analysis directly. Exit any older run
 Compare the ZIP's hash with the release's `SHA256SUMS.txt`:
 
 ```powershell
-Get-FileHash .\TradePet-1.2.0-win-x64.zip -Algorithm SHA256
+Get-FileHash .\TradePet-1.3.0-win-x64.zip -Algorithm SHA256
 ```
 
 This checks file consistency, not a digital signature. The package is currently unsigned. Verify source/hash when Windows prompts; do not disable system protection.
@@ -42,7 +42,7 @@ TradePet's bundled `LICENSE` is MIT: personal/commercial use, modification and d
 ### 1. Prepare terminal and Python
 
 - Install/start MetaTrader 5 and log in to the account to monitor.
-- `1.2.0` bundles **64-bit Python 3.13** and dependencies. `rc.5` and older require a separate 64-bit Python 3.13.
+- `1.3.0` bundles **64-bit Python 3.13** and dependencies. `rc.5` and older require a separate 64-bit Python 3.13.
 - Select MT5 and its `terminal64.exe` in the wizard; use Browse terminal if not detected.
 
 Connect one terminal at a time. Complete reviews require an MT5 hedging account; netting/exchange accounts provide position and account-risk monitoring.
@@ -174,12 +174,17 @@ python -m unittest discover -s python -p "test_*.py" -v
 
 Use installed Python 3.13 for collector tests.
 
-### Upgrading to 1.2.0
+### Upgrading to 1.3.0
 
-1. Exit TradePet, extract the entire ZIP to a new folder and run `TradePet.exe`. Upgrades from 1.1.1 can reuse the existing local data and bridges.
-2. Right-click the pet or tray icon and choose **Daily briefing** or **Alert center**. Automatic briefing bubbles are enabled by default. Turn them off in settings or pause them with quiet mode.
-3. In settings, enter the starting profit in the account currency and the giveback thresholds, then save. A blank starting profit uses the daily profit target. If neither is set, the monitor displays figures without sending giveback alerts.
-4. Enter one to three increasing percentages from 1 to 100, such as `25, 50, 75`. Once the peak reaches the starting amount, giveback is (peak − current total P/L) ÷ peak. A dash means there is no positive peak. A new high on the same server day does not reset previously triggered thresholds.
+1. Exit TradePet, extract the full archive into a new folder and run `TradePet.exe`. Existing local data is reused.
+2. On MT4, install the new read-only bridge, refresh Navigator and reattach TradePetBridge on its existing chart. On MT5, the bridge from 1.2.0 can stay in place.
+3. Show XAUUSD or GOLD in Market Watch. Gold watch starts automatically, even when flat. It needs a fresh quote and at least 40 M5 bars. Hover over XAU to check the feed. You can disable gold watch in settings and save.
+
+### Daily briefing and giveback alerts
+
+1. Right-click the pet or tray icon and choose **Daily briefing** or **Alert center**. Automatic briefing bubbles are enabled by default. Turn them off in settings or pause them with quiet mode.
+2. In settings, enter the starting profit in the account currency and the giveback thresholds, then save. A blank starting profit uses the daily profit target. If neither is set, the monitor displays figures without sending giveback alerts.
+3. Enter one to three increasing percentages from 1 to 100, such as `25, 50, 75`. Once the peak reaches the starting amount, giveback is (peak − current total P/L) ÷ peak. A dash means there is no positive peak. A new high on the same server day does not reset previously triggered thresholds.
 
 ### Updating the MT5 bridge from versions before 1.1.1
 
